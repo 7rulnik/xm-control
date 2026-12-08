@@ -41,7 +41,9 @@ adb shell am broadcast -a app.sonybuds.RAW -n app.sonybuds/.service.DebugReceive
   `f8 04 ff` and any combination of `35`/`20`/`ff` is accepted, including `ff ff` (both None).
   Volume (`10`) is never accepted. The app turns the assistant off itself when needed.
 - Touch events: `c9 01` + length-prefixed strings `[key, op, …]`, e.g. `keyRTap`, `keyRDoubleTap`,
-  `keyRTripleTap` (also on a sensor set to None; touch-and-hold is not reported there). Firmware
+  `keyRTripleTap`, `keyRHold` (also on a sensor set to None; `Hold` only once the voice assistant
+  is off, one report per hold, no duration). 4+ taps on a None sensor are neither reported nor
+  acted on by the firmware (built-in volume taps stop working there). Firmware
   actions come as separate `c9` messages with an op (`opPlay`, `opPause`, `opNC`, `opASM`).
 - Other unsolicited: `a5 01 00 01|02 00` playback playing/paused, `a9 20 vv` volume.
 
