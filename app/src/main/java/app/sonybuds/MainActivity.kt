@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
                         onAssistant = BudsSession::setAssistant,
                         callPermissionMissing = callPermissionMissing,
                         onRequestCallPermission = { callPermission.launch(Manifest.permission.ANSWER_PHONE_CALLS) },
+                        onLock = BudsSession::setLocked,
                     )
                 }
             }

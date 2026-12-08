@@ -61,6 +61,7 @@ fun BudsScreen(
     onAssistant: (Boolean) -> Unit,
     callPermissionMissing: Boolean,
     onRequestCallPermission: () -> Unit,
+    onLock: (Boolean) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -71,9 +72,10 @@ fun BudsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Header(state, onRetry, onRequestPermission)
+        LockRow(gestures.locked, onLock)
         if (state.status == Status.Connected) {
             state.noise?.let { NoiseCard(it, onNoise) }
-            state.touch?.let { TouchCard(it, state.assistant, state.touchBusy, onTouch, onAssistant) }
+            state.touch?.let { TouchCard(it, state.assistant, state.touchBusy, gestures.locked, onTouch, onAssistant) }
         }
         GesturesCard(state, gestures, onBackground, onAnnounce, onGestureAction, callPermissionMissing, onRequestCallPermission)
         state.message?.let {
@@ -104,6 +106,23 @@ private fun Header(state: BudsState, onRetry: () -> Unit, onRequestPermission: (
                 "Couldn't connect: ${s.reason}\nIf Sound Connect or Gadgetbridge is connected to the earbuds, close it.",
                 onRetry,
             )
+        }
+    }
+}
+
+@Composable
+private fun LockRow(locked: Boolean, onLock: (Boolean) -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Touch lock", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (locked) "All touches are ignored. Unlock here, in the notification or the Buds lock tile."
+                    else "For rain: ignore every touch. Also in Quick Settings (Buds lock tile).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = locked, onCheckedChange = onLock)
         }
     }
 }
@@ -176,6 +195,7 @@ private fun TouchCard(
     modes: TouchModes,
     assistant: Int?,
     busy: Boolean,
+    locked: Boolean,
     onTouch: (TouchFunction, TouchFunction) -> Unit,
     onAssistant: (Boolean) -> Unit,
 ) {
@@ -185,10 +205,11 @@ private fun TouchCard(
                 Text("Touch controls", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (busy) CircularProgressIndicator(modifier = Modifier.width(20.dp), strokeWidth = 2.dp)
             }
-            TouchRow("Left", modes.left, modes.leftCode, enabled = !busy) { f ->
+            if (locked) Text("Locked: both earbuds are set to None until you unlock.", style = MaterialTheme.typography.bodySmall)
+            TouchRow("Left", modes.left, modes.leftCode, enabled = !busy && !locked) { f ->
                 onTouch(f, modes.right ?: TouchFunction.PLAYBACK)
             }
-            TouchRow("Right", modes.right, modes.rightCode, enabled = !busy) { f ->
+            TouchRow("Right", modes.right, modes.rightCode, enabled = !busy && !locked) { f ->
                 onTouch(modes.left ?: TouchFunction.NOISE_CONTROL, f)
             }
             val hasPlayback = modes.left == TouchFunction.PLAYBACK || modes.right == TouchFunction.PLAYBACK
@@ -198,7 +219,7 @@ private fun TouchCard(
                     Switch(
                         checked = assistant != null && assistant != BudsSession.ASSISTANT_OFF,
                         onCheckedChange = onAssistant,
-                        enabled = !busy && assistant != null,
+                        enabled = !busy && !locked && assistant != null,
                     )
                 }
             } else {

@@ -28,8 +28,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -74,16 +74,21 @@ class GestureService : Service() {
         BudsSession.acquire(BudsSession.OWNER_SERVICE)
 
         scope.launch {
-            BudsSession.state.map(::describe).distinctUntilChanged().collect { text ->
-                manager.notify(NOTIFICATION_ID, notification(text))
+            combine(BudsSession.state, GestureSettings.config) { state, config ->
+                (if (config.locked) "Touch locked · " else "") + describe(state) to config.locked
+            }.distinctUntilChanged().collect { (text, locked) ->
+                manager.notify(NOTIFICATION_ID, notification(text, locked))
             }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            GestureSettings.setBackground(false)
-            stopSelf()
+        when (intent?.action) {
+            ACTION_STOP -> {
+                GestureSettings.setBackground(false)
+                stopSelf()
+            }
+            ACTION_TOGGLE_LOCK -> BudsSession.setLocked(!GestureSettings.config.value.locked)
         }
         return START_STICKY
     }
@@ -111,18 +116,22 @@ class GestureService : Service() {
         is Status.Failed -> "Couldn't connect, will retry"
     }
 
-    private fun notification(text: String): Notification {
+    private fun notification(text: String, locked: Boolean = false): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val stop = PendingIntent.getService(
             this, 1, Intent(this, GestureService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
+        val lock = PendingIntent.getService(
+            this, 2, Intent(this, GestureService::class.java).setAction(ACTION_TOGGLE_LOCK), PendingIntent.FLAG_IMMUTABLE,
+        )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_buds)
             .setContentTitle("Buds")
             .setContentText(text)
             .setContentIntent(open)
+            .addAction(0, if (locked) "Unlock touch" else "Lock touch", lock)
             .addAction(0, "Stop", stop)
             .setOngoing(true)
             .setSilent(true)
@@ -134,6 +143,7 @@ class GestureService : Service() {
         private const val CHANNEL = "gestures"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "app.sonybuds.STOP"
+        private const val ACTION_TOGGLE_LOCK = "app.sonybuds.TOGGLE_LOCK"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, GestureService::class.java))

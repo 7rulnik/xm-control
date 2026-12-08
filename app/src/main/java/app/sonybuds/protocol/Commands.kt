@@ -98,9 +98,11 @@ object Requests {
     fun setVoiceAssistant(code: Int) =
         Request(MessageType.COMMAND_1, bytes(SETTING_SET, SETTING_ASSISTANT, code), "set assistant")
 
-    fun setTouchModes(left: TouchFunction, right: TouchFunction) = Request(
+    fun setTouchModes(left: TouchFunction, right: TouchFunction) = setTouchModes(left.code, right.code)
+
+    fun setTouchModes(left: Int, right: Int) = Request(
         MessageType.COMMAND_1,
-        bytes(SETTING_SET, SETTING_TOUCH, 0x02, left.code, right.code),
+        bytes(SETTING_SET, SETTING_TOUCH, 0x02, left, right),
         "set touch",
     )
 }

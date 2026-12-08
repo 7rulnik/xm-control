@@ -178,6 +178,7 @@ object BudsSession {
             conn.send(Requests.getTouchModes())
             conn.send(Requests.getVoiceAssistant())
             probeNoiseControl(conn)
+            applyLock(conn, announce = false)
 
             val error = conn.closed.await()
             if (error != null) {
@@ -237,6 +238,11 @@ object BudsSession {
 
     /** Only gestures on a sensor set to None are ours; the others already did their firmware action. */
     private fun onGesture(side: Side, gesture: Gesture) {
+        if (GestureSettings.config.value.locked) {
+            Log.i(TAG, "gesture $side $gesture ignored: locked")
+            _state.update { it.copy(lastGesture = "${side.name.lowercase()} ${gesture.name.lowercase()} ignored (locked)") }
+            return
+        }
         val touch = _state.value.touch ?: return
         val function = if (side == Side.LEFT) touch.left else touch.right
         if (function != TouchFunction.NONE) return
@@ -277,30 +283,78 @@ object BudsSession {
         _state.update { it.copy(touchBusy = true, message = null) }
         scope.launch {
             try {
-                // The firmware refuses layouts without Playback while touch-and-hold assistant is on
-                // (the assistant lives on the Playback sensor), so switch the assistant off first.
-                val needsAssistantOff = left != TouchFunction.PLAYBACK && right != TouchFunction.PLAYBACK
-                if (needsAssistantOff && _state.value.assistant != ASSISTANT_OFF) {
-                    setAssistantAndWait(conn, ASSISTANT_OFF)
-                }
-                val echo = async(start = CoroutineStart.UNDISPATCHED) {
-                    conn.events.first { it is Event.Touch } as Event.Touch
-                }
-                conn.send(Requests.setTouchModes(left, right))
-                val reported = withTimeoutOrNull(2500) { echo.await() }?.modes
-                echo.cancel()
-                val accepted = reported != null && reported.left == left && reported.right == right
+                val accepted = applyTouch(conn, left.code, right.code)
                 _state.update {
                     it.copy(
                         touchBusy = false,
                         message = if (accepted) null else "The earbuds didn't accept this combination",
                     )
                 }
-                if (reported == null) conn.send(Requests.getTouchModes())
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 _state.update { it.copy(touchBusy = false, message = e.message) }
             }
+        }
+    }
+
+    /** Sets the touch layout and waits for the earbuds' answer. Returns whether they took it. */
+    private suspend fun applyTouch(conn: BudsConnection, left: Int, right: Int): Boolean = coroutineScope {
+        // The firmware refuses layouts without Playback while touch-and-hold assistant is on
+        // (the assistant lives on the Playback sensor), so switch the assistant off first.
+        val playback = TouchFunction.PLAYBACK.code
+        if (left != playback && right != playback && _state.value.assistant != ASSISTANT_OFF) {
+            setAssistantAndWait(conn, ASSISTANT_OFF)
+        }
+        val echo = async(start = CoroutineStart.UNDISPATCHED) {
+            conn.events.first { it is Event.Touch } as Event.Touch
+        }
+        conn.send(Requests.setTouchModes(left, right))
+        val reported = withTimeoutOrNull(2500) { echo.await() }?.modes
+        echo.cancel()
+        if (reported == null) conn.send(Requests.getTouchModes())
+        reported != null && reported.leftCode == left && reported.rightCode == right
+    }
+
+    /**
+     * Touch lock for rain: the app ignores all gestures, and any sensor the firmware would act on
+     * is switched to None for the duration. The previous layout comes back on unlock.
+     */
+    fun setLocked(locked: Boolean) {
+        if (GestureSettings.config.value.locked == locked) return
+        GestureSettings.setLocked(locked)
+        val conn = connection
+        if (conn == null) {
+            // The layout part is applied on the next connection.
+            if (GestureSettings.config.value.announce) Announcer.say(if (locked) "Touch locked" else "Touch unlocked")
+            return
+        }
+        scope.launch {
+            try {
+                applyLock(conn, announce = true)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _state.update { it.copy(message = e.message) }
+            }
+        }
+    }
+
+    private suspend fun applyLock(conn: BudsConnection, announce: Boolean) {
+        val locked = GestureSettings.config.value.locked
+        val none = TouchFunction.NONE.code
+        if (locked) {
+            val touch = _state.value.touch
+            if (touch != null && (touch.leftCode != none || touch.rightCode != none)) {
+                GestureSettings.savedLayout = Triple(touch.leftCode, touch.rightCode, _state.value.assistant ?: ASSISTANT_OFF)
+                applyTouch(conn, none, none)
+            }
+        } else {
+            GestureSettings.savedLayout?.let { (left, right, assistant) ->
+                if (applyTouch(conn, left, right) && assistant != ASSISTANT_OFF) setAssistantAndWait(conn, assistant)
+                GestureSettings.savedLayout = null
+            }
+        }
+        if (announce && GestureSettings.config.value.announce) {
+            Announcer.say(if (locked) "Touch locked" else "Touch unlocked")
         }
     }
 

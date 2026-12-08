@@ -45,6 +45,8 @@ data class GestureConfig(
     val background: Boolean = false,
     /** Speak the new mode when a gesture changes noise control. */
     val announce: Boolean = true,
+    /** Touch lock (rain): every touch is ignored. */
+    val locked: Boolean = false,
     val actions: Map<Pair<Side, Gesture>, GestureAction> = emptyMap(),
 ) {
     fun action(side: Side, gesture: Gesture): GestureAction =
@@ -72,6 +74,7 @@ object GestureSettings {
         _config.value = GestureConfig(
             background = prefs.getBoolean("background", false),
             announce = prefs.getBoolean("announce", true),
+            locked = prefs.getBoolean("locked", false),
             actions = actions,
         )
     }
@@ -86,6 +89,23 @@ object GestureSettings {
         _config.value = _config.value.copy(announce = enabled)
         if (enabled) Announcer.warmUp()
     }
+
+    fun setLocked(locked: Boolean) {
+        prefs.edit().putBoolean("locked", locked).apply()
+        _config.value = _config.value.copy(locked = locked)
+    }
+
+    /** Touch layout (left, right, assistant codes) to restore on unlock; null if nothing to restore. */
+    var savedLayout: Triple<Int, Int, Int>?
+        get() = prefs.getString("savedLayout", null)
+            ?.split(",")?.mapNotNull { it.toIntOrNull() }
+            ?.takeIf { it.size == 3 }
+            ?.let { Triple(it[0], it[1], it[2]) }
+        set(value) {
+            prefs.edit().apply {
+                if (value == null) remove("savedLayout") else putString("savedLayout", "${value.first},${value.second},${value.third}")
+            }.apply()
+        }
 
     fun setAction(side: Side, gesture: Gesture, action: GestureAction) {
         prefs.edit().putString(key(side, gesture), action.name).apply()
