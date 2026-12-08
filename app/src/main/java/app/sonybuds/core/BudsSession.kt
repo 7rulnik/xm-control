@@ -115,7 +115,37 @@ object BudsSession {
         this.context = context.applicationContext
     }
 
+    /**
+     * Devices for the picker: the ones connected to the phone now, plus the one in use or chosen.
+     * Old pairings (a WF-1000XM4 from years ago) stay hidden until they connect.
+     */
+    @SuppressLint("MissingPermission")
+    private fun pickerDevices(
+        adapter: android.bluetooth.BluetoothAdapter,
+        connected: Set<android.bluetooth.BluetoothDevice>,
+    ): List<DeviceInfo> {
+        val keep = setOfNotNull(_state.value.deviceAddress, GestureSettings.preferredDevice)
+        return DeviceFinder.candidates(adapter)
+            .filter { it in connected || it.address in keep }
+            .map { DeviceInfo(it.address, it.alias ?: it.name ?: it.address, it in connected) }
+    }
+
+    /** Re-reads which devices are connected, for the picker (screen opened, Bluetooth event). */
+    @SuppressLint("MissingPermission")
+    fun refreshDevices() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT)
+            != PackageManager.PERMISSION_GRANTED
+        ) return
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        if (!adapter.isEnabled) return
+        scope.launch {
+            val connected = DeviceFinder.connectedAudioDevices(context, adapter)
+            _state.update { it.copy(devices = pickerDevices(adapter, connected)) }
+        }
+    }
+
     fun acquire(owner: String) {
+        if (owner == OWNER_UI) refreshDevices()
         holders += owner
         if (loopJob?.isActive == true) wake.trySend(Unit) else loopJob = scope.launch { loop() }
     }
@@ -132,6 +162,7 @@ object BudsSession {
 
     /** Try to connect now: retry button, or Bluetooth told us the earbuds showed up. */
     fun poke() {
+        refreshDevices()
         wake.trySend(Unit)
     }
 
@@ -169,10 +200,7 @@ object BudsSession {
             return false
         }
         val connectedNow = DeviceFinder.connectedAudioDevices(context, adapter)
-        val devices = DeviceFinder.candidates(adapter).map {
-            DeviceInfo(it.address, it.alias ?: it.name ?: it.address, it in connectedNow)
-        }
-        _state.update { it.copy(devices = devices) }
+        _state.update { it.copy(devices = pickerDevices(adapter, connectedNow)) }
         val device = DeviceFinder.find(context, adapter, GestureSettings.preferredDevice)
         if (device == null) {
             _state.update { it.copy(status = Status.NoDevice) }
