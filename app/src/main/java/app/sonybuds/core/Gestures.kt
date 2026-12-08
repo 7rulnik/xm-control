@@ -100,17 +100,26 @@ object GestureSettings {
         get() = prefs.getString("device", null)
         set(value) = prefs.edit().putString("device", value).apply()
 
-    /** Touch layout (left, right, assistant codes) to restore on unlock; null if nothing to restore. */
-    var savedLayout: Triple<Int, Int, Int>?
-        get() = prefs.getString("savedLayout", null)
+    /** Earbuds: touch layout (left, right, assistant) to restore on unlock; null = nothing to restore. */
+    fun savedLayout(device: String): Triple<Int, Int, Int>? =
+        prefs.getString("savedLayout:$device", null)
             ?.split(",")?.mapNotNull { it.toIntOrNull() }
             ?.takeIf { it.size == 3 }
             ?.let { Triple(it[0], it[1], it[2]) }
-        set(value) {
-            prefs.edit().apply {
-                if (value == null) remove("savedLayout") else putString("savedLayout", "${value.first},${value.second},${value.third}")
-            }.apply()
-        }
+
+    fun saveLayout(device: String, value: Triple<Int, Int, Int>?) {
+        prefs.edit().apply {
+            if (value == null) remove("savedLayout:$device")
+            else putString("savedLayout:$device", "${value.first},${value.second},${value.third}")
+        }.apply()
+    }
+
+    /** Over-ear: the lock turned this device's touch panel off and must turn it back on. */
+    fun panelOffByLock(device: String): Boolean = prefs.getBoolean("panelOff:$device", false)
+
+    fun setPanelOffByLock(device: String, off: Boolean) {
+        prefs.edit().putBoolean("panelOff:$device", off).apply()
+    }
 
     fun setAction(side: Side, gesture: Gesture, action: GestureAction) {
         prefs.edit().putString(key(side, gesture), action.name).apply()

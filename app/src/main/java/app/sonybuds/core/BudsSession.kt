@@ -59,6 +59,10 @@ data class BudsState(
     val status: Status = Status.Idle,
     val deviceName: String? = null,
     val deviceAddress: String? = null,
+    /** Over-ear headphones (WH-…): one battery, touch panel; else earbuds. */
+    val overEar: Boolean = false,
+    /** Over-ear touch panel on/off; null if unknown. */
+    val panelEnabled: Boolean? = null,
     /** Paired Sony devices to choose from. */
     val devices: List<DeviceInfo> = emptyList(),
     /** Single battery (over-ear headphones). */
@@ -175,7 +179,13 @@ object BudsSession {
             noiseFormat = null
             _state.update { BudsState(devices = it.devices, lastGesture = it.lastGesture) }
         }
-        _state.update { it.copy(deviceName = device.alias ?: device.name, deviceAddress = device.address) }
+        _state.update {
+            it.copy(
+                deviceName = device.alias ?: device.name,
+                deviceAddress = device.address,
+                overEar = app.sonybuds.bt.isOverEar(device.name),
+            )
+        }
         if (device !in connectedNow) {
             _state.update { it.copy(status = Status.NotConnected) }
             return false
@@ -191,10 +201,14 @@ object BudsSession {
             connected = true
             _state.update { it.copy(status = Status.Connected) }
             if (GestureSettings.config.value.announce) Announcer.warmUp()
-            conn.send(Requests.budsBattery())
-            conn.send(Requests.caseBattery())
-            conn.send(Requests.singleBattery())
-            conn.send(Requests.getTouchModes())
+            if (_state.value.overEar) {
+                conn.send(Requests.singleBattery())
+                conn.send(Requests.getPanel())
+            } else {
+                conn.send(Requests.budsBattery())
+                conn.send(Requests.caseBattery())
+                conn.send(Requests.getTouchModes())
+            }
             conn.send(Requests.getVoiceAssistant())
             conn.send(Requests.getVoiceGuidance())
             conn.send(Requests.getPromptVolume())
@@ -220,7 +234,7 @@ object BudsSession {
 
     /** Asks with each known variant until the earbuds answer one; the answer fixes the format. */
     private suspend fun probeNoiseControl(conn: BudsConnection) = coroutineScope {
-        val candidates = (listOfNotNull(noiseFormat) + NoiseFormat.CANDIDATES).distinct()
+        val candidates = (listOfNotNull(noiseFormat) + NoiseFormat.candidates(_state.value.overEar)).distinct()
         val answered = candidates.any { format ->
             val reply = async(start = CoroutineStart.UNDISPATCHED) { conn.events.first { it is Event.Noise } }
             conn.send(Requests.getNoiseControl(format.kind))
@@ -255,6 +269,7 @@ object BudsSession {
             }
             is Event.Touch -> _state.update { it.copy(touch = event.modes) }
             is Event.Assistant -> _state.update { it.copy(assistant = event.code) }
+            is Event.PanelState -> _state.update { it.copy(panelEnabled = event.enabled) }
             is Event.VoiceGuidance -> _state.update { it.copy(voiceGuidance = event.enabled) }
             is Event.PromptVolume -> _state.update { it.copy(promptVolume = event.volume) }
             is Event.Key -> onGesture(event.side, event.gesture)
@@ -269,9 +284,7 @@ object BudsSession {
             _state.update { it.copy(lastGesture = "${side.name.lowercase()} ${gesture.name.lowercase()} ignored (locked)") }
             return
         }
-        val touch = _state.value.touch ?: return
-        val function = if (side == Side.LEFT) touch.left else touch.right
-        if (function != TouchFunction.NONE) return
+        if (!isFreeGesture(side, gesture)) return
         val action = GestureSettings.config.value.action(side, gesture)
         Log.i(TAG, "gesture $side $gesture -> $action")
         GestureActions.perform(context, action)
@@ -364,19 +377,40 @@ object BudsSession {
         }
     }
 
+    /**
+     * Gestures the firmware does nothing with, so the app may act on them. Earbuds: any gesture on a
+     * sensor set to None. Over-ear: only touch-and-hold, and only while the assistant is off.
+     */
+    private fun isFreeGesture(side: Side, gesture: Gesture): Boolean {
+        val s = _state.value
+        if (s.overEar) return gesture == Gesture.HOLD && s.assistant == ASSISTANT_OFF
+        val touch = s.touch ?: return false
+        return (if (side == Side.LEFT) touch.left else touch.right) == TouchFunction.NONE
+    }
+
     private suspend fun applyLock(conn: BudsConnection, announce: Boolean) {
         val locked = GestureSettings.config.value.locked
-        val none = TouchFunction.NONE.code
-        if (locked) {
-            val touch = _state.value.touch // null unless the device reported an earbud touch layout
-            if (touch != null && (touch.leftCode != none || touch.rightCode != none)) {
-                GestureSettings.savedLayout = Triple(touch.leftCode, touch.rightCode, _state.value.assistant ?: ASSISTANT_OFF)
-                applyTouch(conn, none, none)
+        val address = _state.value.deviceAddress ?: return
+        if (_state.value.overEar) {
+            // The panel off is a firmware lock: no touch does anything, and none is reported.
+            if (locked && _state.value.panelEnabled == true) {
+                if (setPanelAndWait(conn, enabled = false)) GestureSettings.setPanelOffByLock(address, true)
+            } else if (!locked && GestureSettings.panelOffByLock(address)) {
+                if (setPanelAndWait(conn, enabled = true)) GestureSettings.setPanelOffByLock(address, false)
             }
-        } else if (_state.value.touch != null) {
-            GestureSettings.savedLayout?.let { (left, right, assistant) ->
-                if (applyTouch(conn, left, right) && assistant != ASSISTANT_OFF) setAssistantAndWait(conn, assistant)
-                GestureSettings.savedLayout = null
+        } else {
+            val none = TouchFunction.NONE.code
+            if (locked) {
+                val touch = _state.value.touch // null unless the device reported an earbud touch layout
+                if (touch != null && (touch.leftCode != none || touch.rightCode != none)) {
+                    GestureSettings.saveLayout(address, Triple(touch.leftCode, touch.rightCode, _state.value.assistant ?: ASSISTANT_OFF))
+                    applyTouch(conn, none, none)
+                }
+            } else if (_state.value.touch != null) {
+                GestureSettings.savedLayout(address)?.let { (left, right, assistant) ->
+                    if (applyTouch(conn, left, right) && assistant != ASSISTANT_OFF) setAssistantAndWait(conn, assistant)
+                    GestureSettings.saveLayout(address, null)
+                }
             }
         }
         if (announce && GestureSettings.config.value.announce) {
@@ -413,6 +447,16 @@ object BudsSession {
                 _state.update { it.copy(message = e.message) }
             }
         }
+    }
+
+    private suspend fun setPanelAndWait(conn: BudsConnection, enabled: Boolean): Boolean = coroutineScope {
+        val echo = async(start = CoroutineStart.UNDISPATCHED) {
+            conn.events.first { it is Event.PanelState } as Event.PanelState
+        }
+        conn.send(Requests.setPanel(enabled))
+        val reported = withTimeoutOrNull(2000) { echo.await() }
+        echo.cancel()
+        reported?.enabled == enabled
     }
 
     private suspend fun setAssistantAndWait(conn: BudsConnection, code: Int) = coroutineScope {

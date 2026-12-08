@@ -12,6 +12,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val SONY_NAME = Regex("""^(WF-|WH-|LinkBuds|ULT WEAR|INZONE)""")
+private val OVER_EAR_NAME = Regex("""^(WH-|ULT WEAR)""")
+
+/** Over-ear headphones: one battery, a touch panel instead of per-earbud sensors. */
+fun isOverEar(name: String?): Boolean = OVER_EAR_NAME.containsMatchIn(name.orEmpty())
 
 /**
  * Picks the Sony earbuds to talk to: a paired device that exposes the Sony control service (or

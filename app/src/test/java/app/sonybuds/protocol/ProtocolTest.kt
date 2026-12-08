@@ -156,4 +156,25 @@ class ProtocolTest {
         assertTrue(Parser.parse(Message(MessageType.COMMAND_1, 0, hex("f703020498"))) is Event.Other)
         assertTrue(Parser.parse(Message(MessageType.COMMAND_1, 0, hex("f7030204d0"))) is Event.Other)
     }
+
+    @Test
+    fun overEarNoiseAndPanel() {
+        fun parse(h: String) = Parser.parse(Message(MessageType.COMMAND_1, 0, hex(h)))
+        val f19 = NoiseFormat(0x19, false, long = true)
+        // WH-1000XM6 fw 3.1.5, from Sony's app and the NC/AMB button.
+        assertEquals(Event.Noise(NoiseControl(NoiseMode.NOISE_CANCELLING, false, 20), f19), parse("671901010000140000"))
+        assertEquals(Event.Noise(NoiseControl(NoiseMode.AMBIENT, false, 20), f19), parse("691901010100140000"))
+        assertEquals(
+            "681901010100140000",
+            Requests.setNoiseControl(NoiseControl(NoiseMode.AMBIENT, false, 20), f19).payload.toHex(),
+        )
+        assertEquals(Event.PanelState(true), parse("d7d30000"))
+        assertEquals(Event.PanelState(false), parse("d9d30001"))
+        assertEquals("d8d30001", Requests.setPanel(false).payload.toHex())
+        // d2 on the XM6 is not the panel.
+        assertTrue(parse("d7d20000") is Event.Other)
+        // XM6 asks 0x19 first; earbuds ask 0x17 first.
+        assertEquals(0x19, NoiseFormat.candidates(overEar = true).first().kind)
+        assertEquals(0x17, NoiseFormat.candidates(overEar = false).first().kind)
+    }
 }

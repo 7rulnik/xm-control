@@ -361,8 +361,13 @@ private fun GesturesCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Custom gestures", style = MaterialTheme.typography.titleMedium)
             Text(
-                "An earbud set to None (custom) runs these actions instead. " +
-                    "Both can be None; the app then turns off touch-and-hold assistant.",
+                if (state.overEar) {
+                    "Swipes and double tap stay with the headphones; touch and hold is yours " +
+                        "while the headphones' own assistant is off."
+                } else {
+                    "An earbud set to None (custom) runs these actions instead. " +
+                        "Both can be None; the app then turns off touch-and-hold assistant."
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -391,6 +396,18 @@ private fun GesturesCard(
                 Side.LEFT.takeIf { touch?.left == TouchFunction.NONE },
                 Side.RIGHT.takeIf { touch?.right == TouchFunction.NONE },
             )
+            if (state.overEar) {
+                Text("Touch panel", style = MaterialTheme.typography.labelLarge)
+                ActionPicker("Touch and hold", config.action(Side.RIGHT, Gesture.HOLD)) {
+                    onAction(Side.RIGHT, Gesture.HOLD, it)
+                }
+                if (state.assistant != null && state.assistant != BudsSession.ASSISTANT_OFF) {
+                    Text(
+                        "The headphones' assistant uses hold right now; turn it off in Sony's settings to use this.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
             if (touch != null && customSides.isEmpty()) {
                 Text(
                     "Set one earbud to None (custom) above to use these.",

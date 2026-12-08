@@ -22,13 +22,22 @@ data class NoiseControl(
 )
 
 /**
- * Models differ in which variant of the noise-control command they answer (0x15 or 0x17) and
- * whether the payload carries an extra wind-noise byte. Learned from the earbuds' reply.
+ * Models differ in which variant of the noise-control command they answer and in its layout:
+ * 0x15/0x17 `kind 01 on ambient [wind] focus level` (WF-1000XM5: 0x17), or the longer 0x19
+ * `19 01 on ambient focus level 00 00` (WH-1000XM6). Learned from the device's reply.
  */
-data class NoiseFormat(val kind: Int, val windByte: Boolean) {
+data class NoiseFormat(val kind: Int, val windByte: Boolean, val long: Boolean = false) {
     companion object {
-        val CANDIDATES = listOf(NoiseFormat(0x15, false), NoiseFormat(0x17, false))
+        /** In asking order. Over-ear WH-1000XM6 answers 0x17 with zeros, so it asks 0x19 first. */
+        fun candidates(overEar: Boolean) =
+            if (overEar) listOf(NoiseFormat(0x19, false, long = true), NoiseFormat(0x17, false))
+            else listOf(NoiseFormat(0x17, false), NoiseFormat(0x15, false))
     }
+}
+
+/** Touch panel of over-ear models (WH-1000XM6: subtype d3, found by capturing Sony's app). */
+object Panel {
+    const val SUBTYPE = 0xd3
 }
 
 /** What a touch sensor does. Codes are as WF-1000XM5 reports them. */
@@ -89,9 +98,16 @@ object Requests {
             0x02.takeIf { format.windByte },
             if (nc.focusOnVoice) 0x01 else 0x00,
             nc.ambientLevel.coerceIn(0, 20),
+            0x00.takeIf { format.long },
+            0x00.takeIf { format.long },
         ).let { bytes(*it.toIntArray()) },
         "set noise",
     )
+
+    fun getPanel() = Request(MessageType.COMMAND_1, bytes(0xd6, Panel.SUBTYPE), "get panel")
+
+    fun setPanel(enabled: Boolean) =
+        Request(MessageType.COMMAND_1, bytes(0xd8, Panel.SUBTYPE, 0x00, if (enabled) 0x00 else 0x01), "set panel")
 
     fun getTouchModes() = Request(MessageType.COMMAND_1, bytes(SETTING_GET, SETTING_TOUCH), "get touch")
 
@@ -140,6 +156,8 @@ sealed interface Event {
     data class Noise(val control: NoiseControl, val format: NoiseFormat) : Event
     data class Touch(val modes: TouchModes) : Event
     data class Assistant(val code: Int) : Event
+    /** Over-ear touch panel on/off. */
+    data class PanelState(val enabled: Boolean) : Event
     data class VoiceGuidance(val enabled: Boolean) : Event
     /** Volume of voice guidance and notification tones, -2..+2. */
     data class PromptVolume(val volume: Int) : Event
@@ -171,6 +189,7 @@ object Parser {
             0x67, 0x69 -> parseNoise(p)
             0xf7, 0xf9 -> parseTouch(p)
             0xc9 -> parseLogEvent(p)
+            0xd7, 0xd9 -> if (p.size == 4 && p[1].u() == Panel.SUBTYPE) Event.PanelState(p[3].u() == 0x00) else null
             else -> null
         } ?: Event.Other(message)
     }
@@ -184,6 +203,15 @@ object Parser {
     }
 
     private fun parseNoise(p: ByteArray): Event? {
+        if (p.size == 9 && p[1].u() == 0x19) {
+            // 19 xx on ambient focus level 00 00 (xx is 00 while Quick Attention is held)
+            val mode = when {
+                p[3].u() == 0x00 -> NoiseMode.OFF
+                p[4].u() == 0x01 -> NoiseMode.AMBIENT
+                else -> NoiseMode.NOISE_CANCELLING
+            }
+            return Event.Noise(NoiseControl(mode, p[5].u() == 0x01, p[6].u()), NoiseFormat(0x19, false, long = true))
+        }
         if (p.size !in 6..8 || p[1].u() !in setOf(0x15, 0x17)) return null
         val withWind = p[1].u() == 0x17 && p.size > 7
         val mode = when {
