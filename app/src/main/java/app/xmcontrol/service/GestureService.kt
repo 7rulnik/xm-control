@@ -1,4 +1,4 @@
-package app.sonybuds.service
+package app.xmcontrol.service
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -18,12 +18,12 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import app.sonybuds.MainActivity
-import app.sonybuds.R
-import app.sonybuds.core.BudsSession
-import app.sonybuds.core.BudsState
-import app.sonybuds.core.GestureSettings
-import app.sonybuds.core.Status
+import app.xmcontrol.MainActivity
+import app.xmcontrol.R
+import app.xmcontrol.core.DeviceSession
+import app.xmcontrol.core.DeviceState
+import app.xmcontrol.core.GestureSettings
+import app.xmcontrol.core.Status
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,7 +41,7 @@ class GestureService : Service() {
 
     private val bluetoothEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            BudsSession.poke()
+            DeviceSession.poke()
         }
     }
 
@@ -71,10 +71,10 @@ class GestureService : Service() {
             },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        BudsSession.acquire(BudsSession.OWNER_SERVICE)
+        DeviceSession.acquire(DeviceSession.OWNER_SERVICE)
 
         scope.launch {
-            combine(BudsSession.state, GestureSettings.config) { state, config ->
+            combine(DeviceSession.state, GestureSettings.config) { state, config ->
                 (if (config.locked) "Touch locked · " else "") + describe(state) to config.locked
             }.distinctUntilChanged().collect { (text, locked) ->
                 manager.notify(NOTIFICATION_ID, notification(text, locked))
@@ -88,7 +88,7 @@ class GestureService : Service() {
                 GestureSettings.setBackground(false)
                 stopSelf()
             }
-            ACTION_TOGGLE_LOCK -> BudsSession.setLocked(!GestureSettings.config.value.locked)
+            ACTION_TOGGLE_LOCK -> DeviceSession.setLocked(!GestureSettings.config.value.locked)
         }
         return START_STICKY
     }
@@ -96,13 +96,13 @@ class GestureService : Service() {
     override fun onDestroy() {
         scope.cancel()
         unregisterReceiver(bluetoothEvents)
-        BudsSession.release(BudsSession.OWNER_SERVICE)
+        DeviceSession.release(DeviceSession.OWNER_SERVICE)
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun describe(state: BudsState): String = when (state.status) {
+    private fun describe(state: DeviceState): String = when (state.status) {
         Status.Connected -> listOfNotNull(
             "Gestures active",
             state.left?.let { "L ${it.level}%" },
@@ -128,7 +128,7 @@ class GestureService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_buds)
-            .setContentTitle("Buds")
+            .setContentTitle("XM Control")
             .setContentText(text)
             .setContentIntent(open)
             .addAction(0, if (locked) "Unlock touch" else "Lock touch", lock)
@@ -142,8 +142,8 @@ class GestureService : Service() {
     companion object {
         private const val CHANNEL = "gestures"
         private const val NOTIFICATION_ID = 1
-        private const val ACTION_STOP = "app.sonybuds.STOP"
-        private const val ACTION_TOGGLE_LOCK = "app.sonybuds.TOGGLE_LOCK"
+        private const val ACTION_STOP = "app.xmcontrol.STOP"
+        private const val ACTION_TOGGLE_LOCK = "app.xmcontrol.TOGGLE_LOCK"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, GestureService::class.java))

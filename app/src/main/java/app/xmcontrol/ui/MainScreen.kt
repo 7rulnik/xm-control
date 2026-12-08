@@ -1,4 +1,4 @@
-package app.sonybuds.ui
+package app.xmcontrol.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,23 +36,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.sonybuds.core.Battery
-import app.sonybuds.core.BudsSession
-import app.sonybuds.core.BudsState
-import app.sonybuds.core.GestureAction
-import app.sonybuds.core.GestureConfig
-import app.sonybuds.core.Status
-import app.sonybuds.protocol.EqPresets
-import app.sonybuds.protocol.Gesture
-import app.sonybuds.protocol.NoiseControl
-import app.sonybuds.protocol.NoiseMode
-import app.sonybuds.protocol.Side
-import app.sonybuds.protocol.TouchFunction
-import app.sonybuds.protocol.TouchModes
+import app.xmcontrol.core.Battery
+import app.xmcontrol.core.DeviceSession
+import app.xmcontrol.core.DeviceState
+import app.xmcontrol.core.GestureAction
+import app.xmcontrol.core.GestureConfig
+import app.xmcontrol.core.Status
+import app.xmcontrol.protocol.EqPresets
+import app.xmcontrol.protocol.Gesture
+import app.xmcontrol.protocol.NoiseControl
+import app.xmcontrol.protocol.NoiseMode
+import app.xmcontrol.protocol.Side
+import app.xmcontrol.protocol.TouchFunction
+import app.xmcontrol.protocol.TouchModes
 
 @Composable
-fun BudsScreen(
-    state: BudsState,
+fun MainScreen(
+    state: DeviceState,
     gestures: GestureConfig,
     onRetry: () -> Unit,
     onRequestPermission: () -> Unit,
@@ -98,7 +98,7 @@ fun BudsScreen(
 
 @Composable
 private fun Header(
-    state: BudsState,
+    state: DeviceState,
     onRetry: () -> Unit,
     onRequestPermission: () -> Unit,
     onSelectDevice: (String) -> Unit,
@@ -128,7 +128,7 @@ private fun Header(
 }
 
 @Composable
-private fun EqualizerCard(state: BudsState, onPreset: (Int) -> Unit, onBands: (List<Int>) -> Unit) {
+private fun EqualizerCard(state: DeviceState, onPreset: (Int) -> Unit, onBands: (List<Int>) -> Unit) {
     val caps = state.eqCaps ?: return
     val eq = state.eq ?: return
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -193,7 +193,7 @@ private fun bandLabel(hz: Int?): String = when {
 }
 
 @Composable
-private fun SoundsCard(state: BudsState, onPromptVolume: (Int) -> Unit, onVoiceGuidance: (Boolean) -> Unit) {
+private fun SoundsCard(state: DeviceState, onPromptVolume: (Int) -> Unit, onVoiceGuidance: (Boolean) -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Earbud sounds", style = MaterialTheme.typography.titleMedium)
@@ -238,8 +238,8 @@ private fun LockRow(locked: Boolean, onLock: (Boolean) -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("Touch lock", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (locked) "All touches are ignored. Unlock here, in the notification or the Buds lock tile."
-                    else "For rain: ignore every touch. Also in Quick Settings (Buds lock tile).",
+                    if (locked) "All touches are ignored. Unlock here, in the notification or the XM lock tile."
+                    else "For rain: ignore every touch. Also in Quick Settings (XM lock tile).",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -249,7 +249,7 @@ private fun LockRow(locked: Boolean, onLock: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun DevicePicker(state: BudsState, onSelect: (String) -> Unit) {
+private fun DevicePicker(state: DeviceState, onSelect: (String) -> Unit) {
     val title = state.deviceName ?: "Sony headphones"
     if (state.devices.size <= 1) {
         Text(title, style = MaterialTheme.typography.headlineSmall)
@@ -281,7 +281,7 @@ private fun RetryText(text: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun BatteryRow(state: BudsState) {
+private fun BatteryRow(state: DeviceState) {
     fun label(name: String, b: Battery?) = b?.let { "$name ${it.level}%${if (it.charging) " ⚡" else ""}" }
     val parts = listOfNotNull(
         label("Battery", state.battery),
@@ -369,7 +369,7 @@ private fun TouchCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Hold Playback earbud for assistant", modifier = Modifier.weight(1f))
                     Switch(
-                        checked = assistant != null && assistant != BudsSession.ASSISTANT_OFF,
+                        checked = assistant != null && assistant != DeviceSession.ASSISTANT_OFF,
                         onCheckedChange = onAssistant,
                         enabled = !busy && !locked && assistant != null,
                     )
@@ -420,7 +420,7 @@ private val gestureNames = listOf(
 
 @Composable
 private fun GesturesCard(
-    state: BudsState,
+    state: DeviceState,
     config: GestureConfig,
     onBackground: (Boolean) -> Unit,
     onAnnounce: (Boolean) -> Unit,
@@ -472,7 +472,7 @@ private fun GesturesCard(
                 ActionPicker("Touch and hold", config.action(Side.RIGHT, Gesture.HOLD)) {
                     onAction(Side.RIGHT, Gesture.HOLD, it)
                 }
-                if (state.assistant != null && state.assistant != BudsSession.ASSISTANT_OFF) {
+                if (state.assistant != null && state.assistant != DeviceSession.ASSISTANT_OFF) {
                     Text(
                         "The headphones' assistant uses hold right now; turn it off in Sony's settings to use this.",
                         style = MaterialTheme.typography.bodySmall,

@@ -1,4 +1,4 @@
-package app.sonybuds.protocol
+package app.xmcontrol.protocol
 
 import java.util.UUID
 
@@ -265,7 +265,7 @@ enum class Gesture(val wireName: String) {
 
 sealed interface Event {
     data object InitReply : Event
-    data class BudsBattery(val left: Int, val leftCharging: Boolean, val right: Int, val rightCharging: Boolean) : Event
+    data class EarbudsBattery(val left: Int, val leftCharging: Boolean, val right: Int, val rightCharging: Boolean) : Event
     data class CaseBattery(val level: Int, val charging: Boolean) : Event
     data class SingleBattery(val level: Int, val charging: Boolean) : Event
     data class Noise(val control: NoiseControl, val format: NoiseFormat) : Event
@@ -325,7 +325,7 @@ object Parser {
 
     private fun parseBattery(p: ByteArray): Event? = when {
         p.size >= 6 && (p[1].u() == 0x09 || p[1].u() == 0x01) ->
-            Event.BudsBattery(p[2].u(), p[3].u() == 1, p[4].u(), p[5].u() == 1)
+            Event.EarbudsBattery(p[2].u(), p[3].u() == 1, p[4].u(), p[5].u() == 1)
         p.size >= 4 && p[1].u() == 0x0a -> Event.CaseBattery(p[2].u(), p[3].u() == 1)
         p.size >= 4 && p[1].u() == 0x00 -> Event.SingleBattery(p[2].u(), p[3].u() == 1)
         else -> null
@@ -333,7 +333,7 @@ object Parser {
 
     private fun parseBatteryV1(p: ByteArray): Event? = when {
         p.size >= 4 && p[1].u() == 0x00 -> Event.SingleBattery(p[2].u(), p[3].u() == 1)
-        p.size >= 6 && p[1].u() == 0x01 -> Event.BudsBattery(p[2].u(), p[3].u() == 1, p[4].u(), p[5].u() == 1)
+        p.size >= 6 && p[1].u() == 0x01 -> Event.EarbudsBattery(p[2].u(), p[3].u() == 1, p[4].u(), p[5].u() == 1)
         p.size >= 4 && p[1].u() == 0x02 -> Event.CaseBattery(p[2].u(), p[3].u() == 1)
         else -> null
     }

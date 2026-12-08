@@ -1,4 +1,4 @@
-package app.sonybuds.core
+package app.xmcontrol.core
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -10,9 +10,9 @@ import android.os.SystemClock
 import android.telecom.TelecomManager
 import android.util.Log
 import android.view.KeyEvent
-import app.sonybuds.protocol.Gesture
-import app.sonybuds.protocol.NoiseMode
-import app.sonybuds.protocol.Side
+import app.xmcontrol.protocol.Gesture
+import app.xmcontrol.protocol.NoiseMode
+import app.xmcontrol.protocol.Side
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -144,11 +144,11 @@ object GestureActions {
                 if (!handleCall(context, audio)) mediaKey(audio, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             GestureAction.NEXT_TRACK -> mediaKey(audio, KeyEvent.KEYCODE_MEDIA_NEXT)
             GestureAction.PREVIOUS_TRACK -> mediaKey(audio, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-            GestureAction.NOISE_AMBIENT_TOGGLE -> BudsSession.changeNoise { mode ->
+            GestureAction.NOISE_AMBIENT_TOGGLE -> DeviceSession.changeNoise { mode ->
                 if (mode == NoiseMode.NOISE_CANCELLING) NoiseMode.AMBIENT else NoiseMode.NOISE_CANCELLING
             }
             GestureAction.VOICE_ASSISTANT -> voiceAssistant(audio)
-            GestureAction.NOISE_CYCLE -> BudsSession.changeNoise { mode ->
+            GestureAction.NOISE_CYCLE -> DeviceSession.changeNoise { mode ->
                 when (mode) {
                     NoiseMode.NOISE_CANCELLING -> NoiseMode.AMBIENT
                     NoiseMode.AMBIENT -> NoiseMode.OFF
@@ -169,7 +169,7 @@ object GestureActions {
             return false
         }
         if (context.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED) {
-            Log.w("SonyBuds", "call gesture ignored: ANSWER_PHONE_CALLS not granted")
+            Log.w("XmControl", "call gesture ignored: ANSWER_PHONE_CALLS not granted")
             return true
         }
         val telecom = context.getSystemService(TelecomManager::class.java)

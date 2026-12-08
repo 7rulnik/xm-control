@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "app.sonybuds"
+    namespace = "app.xmcontrol"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "app.sonybuds"
+        applicationId = "app.xmcontrol"
         minSdk = 31
         targetSdk = 36
         versionCode = 1

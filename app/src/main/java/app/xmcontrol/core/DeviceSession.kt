@@ -1,4 +1,4 @@
-package app.sonybuds.core
+package app.xmcontrol.core
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -8,19 +8,19 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
-import app.sonybuds.bt.BudsConnection
-import app.sonybuds.bt.DeviceFinder
-import app.sonybuds.protocol.EqCapability
-import app.sonybuds.protocol.Event
-import app.sonybuds.protocol.Gesture
-import app.sonybuds.protocol.NoiseControl
-import app.sonybuds.protocol.NoiseFormat
-import app.sonybuds.protocol.NoiseMode
-import app.sonybuds.protocol.Request
-import app.sonybuds.protocol.Requests
-import app.sonybuds.protocol.Side
-import app.sonybuds.protocol.TouchFunction
-import app.sonybuds.protocol.TouchModes
+import app.xmcontrol.bt.SonyConnection
+import app.xmcontrol.bt.DeviceFinder
+import app.xmcontrol.protocol.EqCapability
+import app.xmcontrol.protocol.Event
+import app.xmcontrol.protocol.Gesture
+import app.xmcontrol.protocol.NoiseControl
+import app.xmcontrol.protocol.NoiseFormat
+import app.xmcontrol.protocol.NoiseMode
+import app.xmcontrol.protocol.Request
+import app.xmcontrol.protocol.Requests
+import app.xmcontrol.protocol.Side
+import app.xmcontrol.protocol.TouchFunction
+import app.xmcontrol.protocol.TouchModes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -38,7 +38,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val TAG = "SonyBuds"
+private const val TAG = "XmControl"
 
 sealed interface Status {
     data object Idle : Status
@@ -56,7 +56,7 @@ data class Battery(val level: Int, val charging: Boolean)
 
 data class DeviceInfo(val address: String, val name: String, val connected: Boolean)
 
-data class BudsState(
+data class DeviceState(
     val status: Status = Status.Idle,
     val deviceName: String? = null,
     val deviceAddress: String? = null,
@@ -77,8 +77,8 @@ data class BudsState(
     val assistant: Int? = null,
     val voiceGuidance: Boolean? = null,
     val promptVolume: Int? = null,
-    val eqCaps: app.sonybuds.protocol.EqCapability? = null,
-    val eq: app.sonybuds.protocol.EqState? = null,
+    val eqCaps: app.xmcontrol.protocol.EqCapability? = null,
+    val eq: app.xmcontrol.protocol.EqState? = null,
     val eqHz: List<Int>? = null,
     val touchBusy: Boolean = false,
     val message: String? = null,
@@ -91,7 +91,7 @@ data class BudsState(
  * it reconnects by itself whenever the earbuds come back.
  */
 @SuppressLint("StaticFieldLeak") // application context only
-object BudsSession {
+object DeviceSession {
     const val OWNER_UI = "ui"
     const val OWNER_SERVICE = "service"
     private const val OWNER_DEBUG = "debug"
@@ -100,13 +100,13 @@ object BudsSession {
 
     private lateinit var context: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _state = MutableStateFlow(BudsState())
-    val state: StateFlow<BudsState> = _state.asStateFlow()
+    private val _state = MutableStateFlow(DeviceState())
+    val state: StateFlow<DeviceState> = _state.asStateFlow()
 
     private val holders = mutableSetOf<String>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var loopJob: Job? = null
-    private var connection: BudsConnection? = null
+    private var connection: SonyConnection? = null
     private var noiseFormat: NoiseFormat? = null
     private var oldProtocol = false
     private var debugRelease: Job? = null
@@ -210,13 +210,13 @@ object BudsSession {
         }
         if (_state.value.deviceAddress != device.address) {
             noiseFormat = null
-            _state.update { BudsState(devices = it.devices, lastGesture = it.lastGesture) }
+            _state.update { DeviceState(devices = it.devices, lastGesture = it.lastGesture) }
         }
         _state.update {
             it.copy(
                 deviceName = device.alias ?: device.name,
                 deviceAddress = device.address,
-                overEar = app.sonybuds.bt.isOverEar(device.name),
+                overEar = app.xmcontrol.bt.isOverEar(device.name),
             )
         }
         if (device !in connectedNow) {
@@ -225,7 +225,7 @@ object BudsSession {
         }
         _state.update { it.copy(status = Status.Connecting, message = null) }
 
-        val conn = BudsConnection(device, scope)
+        val conn = SonyConnection(device, scope)
         connection = conn
         val collector = scope.launch(start = CoroutineStart.UNDISPATCHED) { conn.events.collect(::onEvent) }
         var connected = false
@@ -254,7 +254,7 @@ object BudsSession {
     }
 
     /** Asks with each known variant until the earbuds answer one; the answer fixes the format. */
-    private suspend fun probeNoiseControl(conn: BudsConnection) = coroutineScope {
+    private suspend fun probeNoiseControl(conn: SonyConnection) = coroutineScope {
         val candidates = (listOfNotNull(noiseFormat) + NoiseFormat.candidates(_state.value.overEar)).distinct()
         val answered = candidates.any { format ->
             val reply = async(start = CoroutineStart.UNDISPATCHED) { conn.events.first { it is Event.Noise } }
@@ -267,7 +267,7 @@ object BudsSession {
     }
 
     /** Old protocol (WH-1000XM3): only what is known to be safe; the rest is explored first. */
-    private suspend fun startOldProtocol(conn: BudsConnection) {
+    private suspend fun startOldProtocol(conn: SonyConnection) {
         oldProtocol = true
         conn.send(Requests.batteryV1(0x00))
         noiseFormat = NoiseFormat.V1
@@ -279,7 +279,7 @@ object BudsSession {
         applyLock(conn, announce = false)
     }
 
-    private suspend fun startNewProtocol(conn: BudsConnection) {
+    private suspend fun startNewProtocol(conn: SonyConnection) {
         oldProtocol = false
         if (_state.value.overEar) {
             conn.send(Requests.singleBattery())
@@ -298,7 +298,7 @@ object BudsSession {
     }
 
     /** Asks which equalizer the device has (type 04 on the XM6, 00 on older models), then its state. */
-    private suspend fun probeEqualizer(conn: BudsConnection) = coroutineScope {
+    private suspend fun probeEqualizer(conn: SonyConnection) = coroutineScope {
         for (type in listOf(0x04, 0x00)) {
             val reply = async(start = CoroutineStart.UNDISPATCHED) { conn.events.first { it is Event.EqCaps } }
             conn.send(Requests.getEqCapability(type))
@@ -314,7 +314,7 @@ object BudsSession {
 
     private fun onEvent(event: Event) {
         when (event) {
-            is Event.BudsBattery -> _state.update {
+            is Event.EarbudsBattery -> _state.update {
                 it.copy(
                     left = Battery(event.left, event.leftCharging).takeIf { event.left > 0 },
                     right = Battery(event.right, event.rightCharging).takeIf { event.right > 0 },
@@ -407,7 +407,7 @@ object BudsSession {
     }
 
     /** Sets the touch layout and waits for the earbuds' answer. Returns whether they took it. */
-    private suspend fun applyTouch(conn: BudsConnection, left: Int, right: Int): Boolean = coroutineScope {
+    private suspend fun applyTouch(conn: SonyConnection, left: Int, right: Int): Boolean = coroutineScope {
         // The firmware refuses layouts without Playback while touch-and-hold assistant is on
         // (the assistant lives on the Playback sensor), so switch the assistant off first.
         val playback = TouchFunction.PLAYBACK.code
@@ -458,7 +458,7 @@ object BudsSession {
         return (if (side == Side.LEFT) touch.left else touch.right) == TouchFunction.NONE
     }
 
-    private suspend fun applyLock(conn: BudsConnection, announce: Boolean) {
+    private suspend fun applyLock(conn: SonyConnection, announce: Boolean) {
         val locked = GestureSettings.config.value.locked
         val address = _state.value.deviceAddress ?: return
         if (_state.value.overEar) {
@@ -497,7 +497,7 @@ object BudsSession {
     fun setEqBands(values: List<Int>) {
         val caps = _state.value.eqCaps ?: return
         val clamped = values.map { it.coerceIn(0, caps.steps - 1) }
-        _state.update { it.copy(eq = app.sonybuds.protocol.EqState(caps.type, caps.manualCode, clamped)) }
+        _state.update { it.copy(eq = app.xmcontrol.protocol.EqState(caps.type, caps.manualCode, clamped)) }
         send(Requests.setEqBands(caps.type, clamped, caps.manualCode))
     }
 
@@ -547,7 +547,7 @@ object BudsSession {
         }
     }
 
-    private suspend fun setPanelAndWait(conn: BudsConnection, enabled: Boolean): Boolean = coroutineScope {
+    private suspend fun setPanelAndWait(conn: SonyConnection, enabled: Boolean): Boolean = coroutineScope {
         val echo = async(start = CoroutineStart.UNDISPATCHED) {
             conn.events.first { it is Event.PanelState } as Event.PanelState
         }
@@ -557,7 +557,7 @@ object BudsSession {
         reported?.enabled == enabled
     }
 
-    private suspend fun setAssistantAndWait(conn: BudsConnection, code: Int) = coroutineScope {
+    private suspend fun setAssistantAndWait(conn: SonyConnection, code: Int) = coroutineScope {
         val echo = async(start = CoroutineStart.UNDISPATCHED) { conn.events.first { it is Event.Assistant } }
         conn.send(Requests.setVoiceAssistant(code))
         withTimeoutOrNull(2000) { echo.await() }
@@ -570,7 +570,7 @@ object BudsSession {
      */
     fun debugSend(hex: String) {
         // "2:" prefix sends a COMMAND_2 message (e.g. voice notifications), otherwise COMMAND_1.
-        val type = if (hex.startsWith("2:")) app.sonybuds.protocol.MessageType.COMMAND_2 else app.sonybuds.protocol.MessageType.COMMAND_1
+        val type = if (hex.startsWith("2:")) app.xmcontrol.protocol.MessageType.COMMAND_2 else app.xmcontrol.protocol.MessageType.COMMAND_1
         val clean = hex.removePrefix("2:").lowercase().filter { it.isLetterOrDigit() }
         if (clean.length % 2 != 0 || clean.isEmpty() || !clean.all { it in "0123456789abcdef" }) {
             Log.w(TAG, "raw: bad hex '$hex'")

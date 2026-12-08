@@ -1,4 +1,4 @@
-package app.sonybuds
+package app.xmcontrol
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -22,11 +22,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.sonybuds.core.BudsSession
-import app.sonybuds.core.GestureSettings
-import app.sonybuds.core.Status
-import app.sonybuds.service.GestureService
-import app.sonybuds.ui.BudsScreen
+import app.xmcontrol.core.DeviceSession
+import app.xmcontrol.core.GestureSettings
+import app.xmcontrol.core.Status
+import app.xmcontrol.service.GestureService
+import app.xmcontrol.ui.MainScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,12 +40,12 @@ class MainActivity : ComponentActivity() {
             val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             MaterialTheme(colorScheme = colors) {
                 Surface {
-                    val state by BudsSession.state.collectAsStateWithLifecycle()
+                    val state by DeviceSession.state.collectAsStateWithLifecycle()
                     val gestures by GestureSettings.config.collectAsStateWithLifecycle()
 
                     val bluetoothPermission = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestPermission(),
-                    ) { granted -> if (granted) BudsSession.poke() }
+                    ) { granted -> if (granted) DeviceSession.poke() }
                     var callPermissionMissing by remember { mutableStateOf(!hasCallPermission()) }
                     val callPermission = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestPermission(),
@@ -56,8 +56,8 @@ class MainActivity : ComponentActivity() {
 
                     // The screen holds the connection while it is visible.
                     LifecycleStartEffect(Unit) {
-                        BudsSession.acquire(BudsSession.OWNER_UI)
-                        onStopOrDispose { BudsSession.release(BudsSession.OWNER_UI) }
+                        DeviceSession.acquire(DeviceSession.OWNER_UI)
+                        onStopOrDispose { DeviceSession.release(DeviceSession.OWNER_UI) }
                     }
                     LaunchedEffect(state.status) {
                         if (state.status == Status.NeedsPermission) {
@@ -65,13 +65,13 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    BudsScreen(
+                    MainScreen(
                         state = state,
                         gestures = gestures,
-                        onRetry = BudsSession::poke,
+                        onRetry = DeviceSession::poke,
                         onRequestPermission = { bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) },
-                        onNoise = BudsSession::setNoise,
-                        onTouch = BudsSession::setTouch,
+                        onNoise = DeviceSession::setNoise,
+                        onTouch = DeviceSession::setTouch,
                         onBackground = { enabled ->
                             GestureSettings.setBackground(enabled)
                             if (enabled) {
@@ -87,15 +87,15 @@ class MainActivity : ComponentActivity() {
                         },
                         onAnnounce = GestureSettings::setAnnounce,
                         onGestureAction = GestureSettings::setAction,
-                        onAssistant = BudsSession::setAssistant,
+                        onAssistant = DeviceSession::setAssistant,
                         callPermissionMissing = callPermissionMissing,
                         onRequestCallPermission = { callPermission.launch(Manifest.permission.ANSWER_PHONE_CALLS) },
-                        onLock = BudsSession::setLocked,
-                        onPromptVolume = BudsSession::setPromptVolume,
-                        onVoiceGuidance = BudsSession::setVoiceGuidance,
-                        onSelectDevice = BudsSession::selectDevice,
-                        onEqPreset = BudsSession::setEqPreset,
-                        onEqBands = BudsSession::setEqBands,
+                        onLock = DeviceSession::setLocked,
+                        onPromptVolume = DeviceSession::setPromptVolume,
+                        onVoiceGuidance = DeviceSession::setVoiceGuidance,
+                        onSelectDevice = DeviceSession::selectDevice,
+                        onEqPreset = DeviceSession::setEqPreset,
+                        onEqBands = DeviceSession::setEqBands,
                     )
                 }
             }

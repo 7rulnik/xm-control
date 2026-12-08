@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "sony-buds"
+rootProject.name = "xm-control"
 include(":app")

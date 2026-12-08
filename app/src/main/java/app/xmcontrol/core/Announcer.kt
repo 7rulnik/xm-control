@@ -1,4 +1,4 @@
-package app.sonybuds.core
+package app.xmcontrol.core
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -13,7 +13,7 @@ import java.util.Locale
  */
 @SuppressLint("StaticFieldLeak") // application context only
 object Announcer {
-    private const val TAG = "SonyBuds"
+    private const val TAG = "XmControl"
 
     private lateinit var context: Context
     private var tts: TextToSpeech? = null

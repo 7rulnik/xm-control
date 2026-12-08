@@ -1,27 +1,69 @@
-# Buds
+# XM Control
 
-Small Android app to control Sony WF-1000XM5 earbuds (Sony's serial protocol over Bluetooth RFCOMM,
-service UUID `956c7b26-d49a-4ba8-b03f-b17d393cb6e2`). Connects only while the app is on screen.
+Unofficial Android app for Sony's 1000XM earbuds and headphones. It talks Sony's Bluetooth control
+protocol directly, so it opens instantly, needs no account, and does a few things Sony's
+Sound Connect app doesn't allow, like freeing both earbuds for your own gestures.
 
-Features: battery (L/R/case), noise cancelling / ambient / off (+ ambient level, focus on voice),
-touch sensor function per earbud, and **custom gestures**: an earbud set to None still reports
-tap / double tap / triple tap, and the app maps those to its own actions (volume, media keys,
-noise-control toggles). With "Work in background" on, a connectedDevice foreground service keeps
-the link and reconnects when the earbuds come back (also after reboot / app update).
+> Not affiliated with or endorsed by Sony. It writes settings to your headphones; use at your own risk.
 
-## Build & install
+## Tested devices
+
+| Device | Firmware | Protocol | Support |
+|---|---|---|---|
+| WF-1000XM5 (earbuds) | 6.1.0 | v2 | Full |
+| WH-1000XM6 (over-ear) | 3.1.5 | v2 | Full; only touch-and-hold is remappable |
+| WH-1000XM3 (over-ear) | 4.5.2 | v1 (old) | Battery, noise control, touch lock |
+
+Other v2 models (WF-1000XM4, WH-1000XM5, LinkBuds) will likely work in part: the app asks the device
+which variants it supports where it can.
+
+## Features
+
+- **Battery** (each earbud and the case, or one battery on over-ear models).
+- **Noise control**: noise cancelling, ambient, off; ambient level and focus on voice.
+- **Equalizer**: presets and bands as the device reports them (10 bands on the WH-1000XM6).
+- **Touch functions per earbud**, including **None on both**. Sony requires Playback on one earbud
+  only because touch-and-hold for the voice assistant lives there; the app switches the assistant
+  off when needed.
+- **Custom gestures** on an earbud set to None: tap, double tap, triple tap and touch-and-hold run
+  your own actions (volume, play/pause and answer/end call, next/previous, noise-control toggles,
+  voice assistant), with a spoken confirmation for noise-control changes. On over-ear models,
+  touch-and-hold is free for an action.
+- **Touch lock** for rain or a hood, from a Quick Settings tile, the notification or the app.
+  On over-ear models it switches the touch panel off in the firmware.
+- **Tap and notification tone volume** (the earbuds' tap sound can be made quieter, not silent) and
+  voice guidance on/off.
+- **Background mode**: a small foreground service keeps the connection, reconnects when the device
+  comes back, and starts after a reboot. Off by default; without it the app only connects while open.
+- **Several devices**, with a picker listing the ones connected now.
+
+## Install
+
+Requires Android 12 or later. Build and install with adb:
 
 ```sh
-export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew testDebugUnitTest assembleRelease
 adb install -r app/build/outputs/apk/release/app-release.apk
-adb logcat -s SonyBuds   # every frame in/out
 ```
 
-Debug probe (adb only, guarded by the DUMP permission; refuses `f8 09` factory reset and `24` power):
+The release build is signed with the debug key; it is meant for sideloading.
+
+Only one app at a time can hold a device's control channel. Close Sony Sound Connect (or disable it)
+and remove the device from Gadgetbridge, or XM Control won't be able to connect.
+
+## Debugging
 
 ```sh
-adb shell am broadcast -a app.sonybuds.RAW -n app.sonybuds/.service.DebugReceiver --es hex f604
+adb logcat -s XmControl   # every frame in and out, decoded
+```
+
+A debug probe sends raw commands. Only adb can trigger it (it needs the DUMP permission), and it
+refuses factory reset (`f8 09`) and power (`24`) commands:
+
+```sh
+adb shell am broadcast -a app.xmcontrol.RAW -n app.xmcontrol/.service.DebugReceiver --es hex f604
+# optional: --es device XM6   (switch to a paired device by name or address first)
+# COMMAND_2 messages: --es hex 2:4601
 ```
 
 ## Protocol notes (WF-1000XM5, fw 6.1.0)
@@ -51,12 +93,10 @@ adb shell am broadcast -a app.sonybuds.RAW -n app.sonybuds/.service.DebugReceive
   off does not remove the touch tone.
 - Other unsolicited: `a5 01 00 01|02 00` playback playing/paused, `a9 20 vv` volume.
 
-Protocol knowledge comes from reading Gadgetbridge (AGPL) as reference; no code is copied.
-
-## WH-1000XM6 (fw 3.1.5) — findings so far
+## Protocol notes (WH-1000XM6, fw 3.1.5)
 
 Same RFCOMM service and framing. Init reply `01 00 03 00 30 32 00 00`. Learned partly from an HCI snoop of
-Sony Sound Connect (`.consult/sony_snoop.py` extracts Sony frames from `btsnoop_hci.log`).
+Sony Sound Connect ([`tools/sony_snoop.py`](tools/sony_snoop.py) extracts Sony frames from `btsnoop_hci.log`).
 
 - Battery: `22 00` → `23 00 lvl chg` (also answers `22 09`/`22 0a` with junk).
 - Noise control kind **0x19**: get `66 19` → `67 19 01 on ambient 00 level 00 00`; notify `69 19 …`;
@@ -73,3 +113,12 @@ Sony Sound Connect (`.consult/sony_snoop.py` extracts Sony frames from `btsnoop_
   (confirmed); notify `59 04 …`; frequencies `5a 04` → 31 Hz … 16 kHz. Presets by curve: 30 bass boost,
   31 treble boost, 32 bass + treble, 33 vocal, 20 speech, a0 manual, a1/a2 custom.
 - `f6 03` → `f7 03 02 04 xx`: a value that changes by itself; writes are ignored. Not a touch layout.
+
+## Credits
+
+Protocol knowledge started from reading [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge)'s
+Sony implementation (AGPL) as a reference; no code was copied. The rest was learned on the devices.
+
+## License
+
+[MIT](LICENSE)

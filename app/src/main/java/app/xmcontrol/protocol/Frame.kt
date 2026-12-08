@@ -1,4 +1,4 @@
-package app.sonybuds.protocol
+package app.xmcontrol.protocol
 
 import java.io.ByteArrayOutputStream
 

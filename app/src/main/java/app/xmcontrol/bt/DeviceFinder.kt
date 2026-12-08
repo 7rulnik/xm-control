@@ -1,4 +1,4 @@
-package app.sonybuds.bt
+package app.xmcontrol.bt
 
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
@@ -6,7 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import androidx.annotation.RequiresPermission
-import app.sonybuds.protocol.SonyService
+import app.xmcontrol.protocol.SonyService
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull

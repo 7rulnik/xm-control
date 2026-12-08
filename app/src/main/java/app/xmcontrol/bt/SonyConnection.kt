@@ -1,19 +1,19 @@
-package app.sonybuds.bt
+package app.xmcontrol.bt
 
 import android.Manifest
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
 import android.util.Log
 import androidx.annotation.RequiresPermission
-import app.sonybuds.protocol.Event
-import app.sonybuds.protocol.Frame
-import app.sonybuds.protocol.FrameReader
-import app.sonybuds.protocol.Message
-import app.sonybuds.protocol.MessageType
-import app.sonybuds.protocol.Parser
-import app.sonybuds.protocol.Request
-import app.sonybuds.protocol.Requests
-import app.sonybuds.protocol.SonyService
+import app.xmcontrol.protocol.Event
+import app.xmcontrol.protocol.Frame
+import app.xmcontrol.protocol.FrameReader
+import app.xmcontrol.protocol.Message
+import app.xmcontrol.protocol.MessageType
+import app.xmcontrol.protocol.Parser
+import app.xmcontrol.protocol.Request
+import app.xmcontrol.protocol.Requests
+import app.xmcontrol.protocol.SonyService
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val TAG = "SonyBuds"
+private const val TAG = "XmControl"
 private const val ACK_TIMEOUT_MS = 1500L
 private const val SEND_ATTEMPTS = 3
 
@@ -43,7 +43,7 @@ private const val SEND_ATTEMPTS = 3
  * "connected devices" list right after connecting and will not send anything else until it is
  * ACKed). Outgoing requests are sent one at a time, each waiting for its ACK.
  */
-class BudsConnection(private val device: BluetoothDevice, private val scope: CoroutineScope) {
+class SonyConnection(private val device: BluetoothDevice, private val scope: CoroutineScope) {
     private var socket: BluetoothSocket? = null
     private var readerJob: Job? = null
     private val writeLock = Any()

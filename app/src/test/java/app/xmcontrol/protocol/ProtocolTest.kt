@@ -1,4 +1,4 @@
-package app.sonybuds.protocol
+package app.xmcontrol.protocol
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -77,7 +77,7 @@ class ProtocolTest {
     fun parsesBattery() {
         // 23 09 | L=80 not charging | R=75 charging
         assertEquals(
-            Event.BudsBattery(80, false, 75, true),
+            Event.EarbudsBattery(80, false, 75, true),
             Parser.parse(Message(MessageType.COMMAND_1, 0, hex("230950004b01"))),
         )
         assertEquals(Event.CaseBattery(60, true), Parser.parse(Message(MessageType.COMMAND_1, 0, hex("230a3c01"))))
