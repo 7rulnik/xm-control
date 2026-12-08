@@ -94,6 +94,8 @@ class MainActivity : ComponentActivity() {
                         onPromptVolume = BudsSession::setPromptVolume,
                         onVoiceGuidance = BudsSession::setVoiceGuidance,
                         onSelectDevice = BudsSession::selectDevice,
+                        onEqPreset = BudsSession::setEqPreset,
+                        onEqBands = BudsSession::setEqBands,
                     )
                 }
             }

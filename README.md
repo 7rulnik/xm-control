@@ -68,6 +68,8 @@ Sony Sound Connect (`.consult/sony_snoop.py` extracts Sony frames from `btsnoop_
 - Gestures with the panel on: `keyRDoubleTap`, `keyR{Up,Down,Right,Left}Flick`, `keyRHold` (no firmware
   action while assistant `f7 04 ff` is off), `keyCustomBtn` (NC/AMB button). Palm cover: only
   `opQAStart`/`opQAEnd`.
-- Equalizer: get `56 04` → `57 04 preset 0a b1..b10` (6 = flat), set `58 04 preset 00`, notify
-  `59 04 preset 0a b1..b10`; bands `5a 04` → 31 Hz … 16 kHz.
+- Equalizer: caps `50 04 01` → `51 04 0a(bands) 0d(steps) 09(presets) [code 00]…`; get `56 04` →
+  `57 04 preset 0a b1..b10` (6 = flat); preset `58 04 preset 00`; manual curve `58 04 a0 0a b1..b10`
+  (confirmed); notify `59 04 …`; frequencies `5a 04` → 31 Hz … 16 kHz. Presets by curve: 30 bass boost,
+  31 treble boost, 32 bass + treble, 33 vocal, 20 speech, a0 manual, a1/a2 custom.
 - `f6 03` → `f7 03 02 04 xx`: a value that changes by itself; writes are ignored. Not a touch layout.

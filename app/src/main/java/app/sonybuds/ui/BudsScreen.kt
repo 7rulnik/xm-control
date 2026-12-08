@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import kotlin.math.roundToInt
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
@@ -40,6 +42,7 @@ import app.sonybuds.core.BudsState
 import app.sonybuds.core.GestureAction
 import app.sonybuds.core.GestureConfig
 import app.sonybuds.core.Status
+import app.sonybuds.protocol.EqPresets
 import app.sonybuds.protocol.Gesture
 import app.sonybuds.protocol.NoiseControl
 import app.sonybuds.protocol.NoiseMode
@@ -65,6 +68,8 @@ fun BudsScreen(
     onPromptVolume: (Int) -> Unit,
     onVoiceGuidance: (Boolean) -> Unit,
     onSelectDevice: (String) -> Unit,
+    onEqPreset: (Int) -> Unit,
+    onEqBands: (List<Int>) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -78,6 +83,7 @@ fun BudsScreen(
         LockRow(gestures.locked, onLock)
         if (state.status == Status.Connected) {
             state.noise?.let { NoiseCard(it, onNoise) }
+            if (state.eqCaps != null && state.eq != null) EqualizerCard(state, onEqPreset, onEqBands)
             state.touch?.let { TouchCard(it, state.assistant, state.touchBusy, gestures.locked, onTouch, onAssistant) }
         }
         if (state.status == Status.Connected && (state.promptVolume != null || state.voiceGuidance != null)) {
@@ -119,6 +125,69 @@ private fun Header(
             )
         }
     }
+}
+
+@Composable
+private fun EqualizerCard(state: BudsState, onPreset: (Int) -> Unit, onBands: (List<Int>) -> Unit) {
+    val caps = state.eqCaps ?: return
+    val eq = state.eq ?: return
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Equalizer", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                var open by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { open = true }) { Text(EqPresets.name(eq.preset)) }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        for (code in caps.presets) {
+                            DropdownMenuItem(
+                                text = { Text(EqPresets.name(code)) },
+                                onClick = {
+                                    open = false
+                                    onPreset(code)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            eq.bands.forEachIndexed { i, raw ->
+                var value by remember(raw, i) { mutableFloatStateOf(raw.toFloat()) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(36.dp)) {
+                    Text(
+                        bandLabel(state.eqHz?.getOrNull(i)),
+                        modifier = Modifier.width(40.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Slider(
+                        value = value,
+                        onValueChange = { value = it },
+                        onValueChangeFinished = {
+                            onBands(eq.bands.toMutableList().also { it[i] = value.roundToInt() })
+                        },
+                        valueRange = 0f..(caps.steps - 1).toFloat(),
+                        steps = (caps.steps - 2).coerceAtLeast(0),
+                        modifier = Modifier.weight(1f),
+                    )
+                    val offset = value.roundToInt() - caps.flat
+                    Text(
+                        if (offset > 0) "+$offset" else "$offset",
+                        modifier = Modifier.width(28.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            if (eq.preset != EqPresets.MANUAL) {
+                Text("Moving a band switches to Manual.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+private fun bandLabel(hz: Int?): String = when {
+    hz == null -> ""
+    hz >= 1000 -> "${hz / 1000}k"
+    else -> "$hz"
 }
 
 @Composable

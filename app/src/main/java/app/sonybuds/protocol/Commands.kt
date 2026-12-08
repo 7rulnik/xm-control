@@ -35,6 +35,44 @@ data class NoiseFormat(val kind: Int, val windByte: Boolean, val long: Boolean =
     }
 }
 
+/**
+ * Equalizer as the device describes it (`50 type 01` → `51 type bands steps n [code namelen name]…`).
+ * WH-1000XM6: type 04, 10 bands, 13 steps (6 = flat), presets 00 30 31 32 33 20 a0 a1 a2.
+ */
+data class EqCapability(val type: Int, val bands: Int, val steps: Int, val presets: List<Int>) {
+    val flat: Int get() = (steps - 1) / 2
+}
+
+/** Current equalizer: preset code and raw band values (0..steps-1). */
+data class EqState(val type: Int, val preset: Int, val bands: List<Int>)
+
+object EqPresets {
+    const val OFF = 0x00
+    const val MANUAL = 0xa0
+
+    fun name(code: Int): String = when (code) {
+        0x00 -> "Off"
+        0x10 -> "Bright"
+        0x11 -> "Excited"
+        0x12 -> "Mellow"
+        0x13 -> "Relaxed"
+        0x14 -> "Vocal"
+        0x15 -> "Treble boost"
+        0x16 -> "Bass boost"
+        0x17 -> "Speech"
+        // WH-1000XM6 codes, named by their curves (read back from the device)
+        0x20 -> "Speech"
+        0x30 -> "Bass boost"
+        0x31 -> "Treble boost"
+        0x32 -> "Bass + treble"
+        0x33 -> "Vocal"
+        0xa0 -> "Manual"
+        0xa1 -> "Custom 1"
+        0xa2 -> "Custom 2"
+        else -> "Preset %02X".format(code)
+    }
+}
+
 /** Touch panel of over-ear models (WH-1000XM6: subtype d3, found by capturing Sony's app). */
 object Panel {
     const val SUBTYPE = 0xd3
@@ -104,6 +142,21 @@ object Requests {
         "set noise",
     )
 
+    fun getEqCapability(type: Int) = Request(MessageType.COMMAND_1, bytes(0x50, type, 0x01), "get eq caps %02x".format(type))
+
+    fun getEq(type: Int) = Request(MessageType.COMMAND_1, bytes(0x56, type), "get eq")
+
+    fun getEqFrequencies(type: Int) = Request(MessageType.COMMAND_1, bytes(0x5a, type), "get eq bands")
+
+    fun setEqPreset(type: Int, preset: Int) = Request(MessageType.COMMAND_1, bytes(0x58, type, preset, 0x00), "set eq preset")
+
+    /** Manual curve: `58 type a0 count values…` (the same layout the device reports with 59). */
+    fun setEqBands(type: Int, values: List<Int>) = Request(
+        MessageType.COMMAND_1,
+        bytes(0x58, type, EqPresets.MANUAL, values.size, *values.toIntArray()),
+        "set eq bands",
+    )
+
     fun getPanel() = Request(MessageType.COMMAND_1, bytes(0xd6, Panel.SUBTYPE), "get panel")
 
     fun setPanel(enabled: Boolean) =
@@ -156,6 +209,11 @@ sealed interface Event {
     data class Noise(val control: NoiseControl, val format: NoiseFormat) : Event
     data class Touch(val modes: TouchModes) : Event
     data class Assistant(val code: Int) : Event
+    data class EqCaps(val capability: EqCapability) : Event
+    data class Eq(val state: EqState) : Event
+    /** Band centre frequencies in Hz. */
+    data class EqFrequencies(val type: Int, val hz: List<Int>) : Event
+
     /** Over-ear touch panel on/off. */
     data class PanelState(val enabled: Boolean) : Event
     data class VoiceGuidance(val enabled: Boolean) : Event
@@ -189,6 +247,9 @@ object Parser {
             0x67, 0x69 -> parseNoise(p)
             0xf7, 0xf9 -> parseTouch(p)
             0xc9 -> parseLogEvent(p)
+            0x51 -> parseEqCapability(p)
+            0x57, 0x59 -> parseEq(p)
+            0x5b -> parseEqFrequencies(p)
             0xd7, 0xd9 -> if (p.size == 4 && p[1].u() == Panel.SUBTYPE) Event.PanelState(p[3].u() == 0x00) else null
             else -> null
         } ?: Event.Other(message)
@@ -224,6 +285,33 @@ object Parser {
         val focus = p[p.size - 2].u() == 0x01
         val level = p[p.size - 1].u()
         return Event.Noise(NoiseControl(mode, focus, level), NoiseFormat(p[1].u(), withWind))
+    }
+
+    private fun parseEqCapability(p: ByteArray): Event? {
+        if (p.size < 5) return null
+        val presets = mutableListOf<Int>()
+        var i = 5
+        repeat(p[4].u()) {
+            if (i + 1 >= p.size) return null
+            presets += p[i].u()
+            i += 2 + p[i + 1].u() // code, name length, name (empty on the XM6)
+        }
+        return Event.EqCaps(EqCapability(p[1].u(), p[2].u(), p[3].u(), presets))
+    }
+
+    private fun parseEq(p: ByteArray): Event? {
+        if (p.size < 4) return null
+        val count = p[3].u()
+        if (p.size < 4 + count) return null
+        return Event.Eq(EqState(p[1].u(), p[2].u(), (0 until count).map { p[4 + it].u() }))
+    }
+
+    private fun parseEqFrequencies(p: ByteArray): Event? {
+        if (p.size < 3) return null
+        val count = p[2].u()
+        if (p.size < 3 + count * 3) return null
+        // each band: 01, frequency (16-bit big-endian Hz)
+        return Event.EqFrequencies(p[1].u(), (0 until count).map { (p[4 + it * 3].u() shl 8) or p[5 + it * 3].u() })
     }
 
     private val KEY_NAME = Regex("""^key([LR])(\w+)$""")

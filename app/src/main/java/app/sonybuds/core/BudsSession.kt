@@ -76,6 +76,9 @@ data class BudsState(
     val assistant: Int? = null,
     val voiceGuidance: Boolean? = null,
     val promptVolume: Int? = null,
+    val eqCaps: app.sonybuds.protocol.EqCapability? = null,
+    val eq: app.sonybuds.protocol.EqState? = null,
+    val eqHz: List<Int>? = null,
     val touchBusy: Boolean = false,
     val message: String? = null,
     val lastGesture: String? = null,
@@ -213,6 +216,7 @@ object BudsSession {
             conn.send(Requests.getVoiceGuidance())
             conn.send(Requests.getPromptVolume())
             probeNoiseControl(conn)
+            probeEqualizer(conn)
             applyLock(conn, announce = false)
 
             val error = conn.closed.await()
@@ -245,6 +249,21 @@ object BudsSession {
         if (!answered) Log.w(TAG, "earbuds answered no noise-control variant")
     }
 
+    /** Asks which equalizer the device has (type 04 on the XM6, 00 on older models), then its state. */
+    private suspend fun probeEqualizer(conn: BudsConnection) = coroutineScope {
+        for (type in listOf(0x04, 0x00)) {
+            val reply = async(start = CoroutineStart.UNDISPATCHED) { conn.events.first { it is Event.EqCaps } }
+            conn.send(Requests.getEqCapability(type))
+            val caps = withTimeoutOrNull(1000) { reply.await() }
+            reply.cancel()
+            if (caps != null) {
+                conn.send(Requests.getEqFrequencies(type))
+                conn.send(Requests.getEq(type))
+                return@coroutineScope
+            }
+        }
+    }
+
     private fun onEvent(event: Event) {
         when (event) {
             is Event.BudsBattery -> _state.update {
@@ -270,6 +289,9 @@ object BudsSession {
             is Event.Touch -> _state.update { it.copy(touch = event.modes) }
             is Event.Assistant -> _state.update { it.copy(assistant = event.code) }
             is Event.PanelState -> _state.update { it.copy(panelEnabled = event.enabled) }
+            is Event.EqCaps -> _state.update { it.copy(eqCaps = event.capability) }
+            is Event.Eq -> _state.update { it.copy(eq = event.state) }
+            is Event.EqFrequencies -> _state.update { it.copy(eqHz = event.hz) }
             is Event.VoiceGuidance -> _state.update { it.copy(voiceGuidance = event.enabled) }
             is Event.PromptVolume -> _state.update { it.copy(promptVolume = event.volume) }
             is Event.Key -> onGesture(event.side, event.gesture)
@@ -416,6 +438,19 @@ object BudsSession {
         if (announce && GestureSettings.config.value.announce) {
             Announcer.say(if (locked) "Touch locked" else "Touch unlocked")
         }
+    }
+
+    fun setEqPreset(preset: Int) {
+        val caps = _state.value.eqCaps ?: return
+        send(Requests.setEqPreset(caps.type, preset))
+    }
+
+    /** Any band change makes the curve Manual, as in Sony's app. */
+    fun setEqBands(values: List<Int>) {
+        val caps = _state.value.eqCaps ?: return
+        val clamped = values.map { it.coerceIn(0, caps.steps - 1) }
+        _state.update { it.copy(eq = app.sonybuds.protocol.EqState(caps.type, app.sonybuds.protocol.EqPresets.MANUAL, clamped)) }
+        send(Requests.setEqBands(caps.type, clamped))
     }
 
     fun setVoiceGuidance(enabled: Boolean) {

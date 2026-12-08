@@ -177,4 +177,26 @@ class ProtocolTest {
         assertEquals(0x19, NoiseFormat.candidates(overEar = true).first().kind)
         assertEquals(0x17, NoiseFormat.candidates(overEar = false).first().kind)
     }
+
+    @Test
+    fun equalizerFromXm6() {
+        fun parse(h: String) = Parser.parse(Message(MessageType.COMMAND_1, 0, hex(h)))
+        // Captured from Sony's app talking to a WH-1000XM6.
+        assertEquals(
+            Event.EqCaps(EqCapability(0x04, 10, 13, listOf(0x00, 0x30, 0x31, 0x32, 0x33, 0x20, 0xa0, 0xa1, 0xa2))),
+            parse("51040a0d09000030003100320033002000a000a100a200"),
+        )
+        assertEquals(Event.Eq(EqState(0x04, 0x00, List(10) { 6 })), parse("5704000a06060606060606060606"))
+        assertEquals(
+            Event.Eq(EqState(0x04, 0x32, listOf(10, 10, 5, 5, 6, 6, 6, 8, 8, 9))),
+            parse("5904320a0a0a0505060606080809"),
+        )
+        assertEquals(
+            Event.EqFrequencies(0x04, listOf(31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)),
+            parse("5b040a01001f01003f01007d0100fa0101f40103e80107d0010fa0011f40013e80"),
+        )
+        assertEquals("58043200", Requests.setEqPreset(0x04, 0x32).payload.toHex())
+        assertEquals("5804a00a07060606060606060606", Requests.setEqBands(0x04, listOf(7) + List(9) { 6 }).payload.toHex())
+        assertEquals(6, EqCapability(0x04, 10, 13, emptyList()).flat)
+    }
 }
