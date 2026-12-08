@@ -62,6 +62,8 @@ fun BudsScreen(
     callPermissionMissing: Boolean,
     onRequestCallPermission: () -> Unit,
     onLock: (Boolean) -> Unit,
+    onPromptVolume: (Int) -> Unit,
+    onVoiceGuidance: (Boolean) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -76,6 +78,9 @@ fun BudsScreen(
         if (state.status == Status.Connected) {
             state.noise?.let { NoiseCard(it, onNoise) }
             state.touch?.let { TouchCard(it, state.assistant, state.touchBusy, gestures.locked, onTouch, onAssistant) }
+        }
+        if (state.status == Status.Connected && (state.promptVolume != null || state.voiceGuidance != null)) {
+            SoundsCard(state, onPromptVolume, onVoiceGuidance)
         }
         GesturesCard(state, gestures, onBackground, onAnnounce, onGestureAction, callPermissionMissing, onRequestCallPermission)
         state.message?.let {
@@ -106,6 +111,45 @@ private fun Header(state: BudsState, onRetry: () -> Unit, onRequestPermission: (
                 "Couldn't connect: ${s.reason}\nIf Sound Connect or Gadgetbridge is connected to the earbuds, close it.",
                 onRetry,
             )
+        }
+    }
+}
+
+@Composable
+private fun SoundsCard(state: BudsState, onPromptVolume: (Int) -> Unit, onVoiceGuidance: (Boolean) -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Earbud sounds", style = MaterialTheme.typography.titleMedium)
+            state.promptVolume?.let { current ->
+                var volume by remember(current) { mutableFloatStateOf(current.toFloat()) }
+                Text(
+                    "Tap and notification sound volume: ${volume.toInt().let { if (it > 0) "+$it" else "$it" }}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Slider(
+                    value = volume,
+                    onValueChange = { volume = it },
+                    onValueChangeFinished = { onPromptVolume(volume.toInt()) },
+                    valueRange = -2f..2f,
+                    steps = 3,
+                )
+                Text(
+                    "Also sets the voice guidance volume. −2 is the lowest the earbuds accept; taps can't be fully silenced.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            state.voiceGuidance?.let { enabled ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Voice guidance", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Earbuds' own voice prompts (battery, connection, mode names).",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(checked = enabled, onCheckedChange = onVoiceGuidance)
+                }
+            }
         }
     }
 }

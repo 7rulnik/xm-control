@@ -63,6 +63,8 @@ data class BudsState(
     val touch: TouchModes? = null,
     /** Touch-and-hold voice assistant code (ff = off); it needs a Playback sensor to live on. */
     val assistant: Int? = null,
+    val voiceGuidance: Boolean? = null,
+    val promptVolume: Int? = null,
     val touchBusy: Boolean = false,
     val message: String? = null,
     val lastGesture: String? = null,
@@ -177,6 +179,8 @@ object BudsSession {
             conn.send(Requests.caseBattery())
             conn.send(Requests.getTouchModes())
             conn.send(Requests.getVoiceAssistant())
+            conn.send(Requests.getVoiceGuidance())
+            conn.send(Requests.getPromptVolume())
             probeNoiseControl(conn)
             applyLock(conn, announce = false)
 
@@ -231,6 +235,8 @@ object BudsSession {
             }
             is Event.Touch -> _state.update { it.copy(touch = event.modes) }
             is Event.Assistant -> _state.update { it.copy(assistant = event.code) }
+            is Event.VoiceGuidance -> _state.update { it.copy(voiceGuidance = event.enabled) }
+            is Event.PromptVolume -> _state.update { it.copy(promptVolume = event.volume) }
             is Event.Key -> onGesture(event.side, event.gesture)
             Event.InitReply, is Event.Other -> Unit
         }
@@ -358,6 +364,16 @@ object BudsSession {
         }
     }
 
+    fun setVoiceGuidance(enabled: Boolean) {
+        _state.update { it.copy(voiceGuidance = enabled) }
+        send(Requests.setVoiceGuidance(enabled))
+    }
+
+    fun setPromptVolume(volume: Int) {
+        _state.update { it.copy(promptVolume = volume) }
+        send(Requests.setPromptVolume(volume))
+    }
+
     /** Turns touch-and-hold voice assistant on (phone's assistant) or off. */
     fun setAssistant(enabled: Boolean) {
         val conn = connection ?: return
@@ -383,7 +399,9 @@ object BudsSession {
      * logged. Factory reset (f8 09) and power (24) are refused.
      */
     fun debugSend(hex: String) {
-        val clean = hex.lowercase().filter { it.isLetterOrDigit() }
+        // "2:" prefix sends a COMMAND_2 message (e.g. voice notifications), otherwise COMMAND_1.
+        val type = if (hex.startsWith("2:")) app.sonybuds.protocol.MessageType.COMMAND_2 else app.sonybuds.protocol.MessageType.COMMAND_1
+        val clean = hex.removePrefix("2:").lowercase().filter { it.isLetterOrDigit() }
         if (clean.length % 2 != 0 || clean.isEmpty() || !clean.all { it in "0123456789abcdef" }) {
             Log.w(TAG, "raw: bad hex '$hex'")
             return
@@ -407,7 +425,7 @@ object BudsSession {
                 return@launch
             }
             try {
-                conn.send(Request(app.sonybuds.protocol.MessageType.COMMAND_1, payload, "raw"))
+                conn.send(Request(type, payload, "raw ${type.name}"))
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w(TAG, "raw: ${e.message}")

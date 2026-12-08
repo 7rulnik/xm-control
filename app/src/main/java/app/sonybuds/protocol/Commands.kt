@@ -98,6 +98,18 @@ object Requests {
     fun setVoiceAssistant(code: Int) =
         Request(MessageType.COMMAND_1, bytes(SETTING_SET, SETTING_ASSISTANT, code), "set assistant")
 
+    // Earbud prompts (COMMAND_2): voice guidance on/off and the volume of voice guidance and of
+    // notification tones, including the sound every touch makes (-2..+2; -3 is refused).
+    fun getVoiceGuidance() = Request(MessageType.COMMAND_2, bytes(0x46, 0x01), "get voice guidance")
+
+    fun setVoiceGuidance(enabled: Boolean) =
+        Request(MessageType.COMMAND_2, bytes(0x48, 0x01, if (enabled) 0x00 else 0x01), "set voice guidance")
+
+    fun getPromptVolume() = Request(MessageType.COMMAND_2, bytes(0x46, 0x20), "get prompt volume")
+
+    fun setPromptVolume(volume: Int) =
+        Request(MessageType.COMMAND_2, bytes(0x48, 0x20, volume.coerceIn(-2, 2) and 0xff, 0x00), "set prompt volume")
+
     fun setTouchModes(left: TouchFunction, right: TouchFunction) = setTouchModes(left.code, right.code)
 
     fun setTouchModes(left: Int, right: Int) = Request(
@@ -124,6 +136,9 @@ sealed interface Event {
     data class Noise(val control: NoiseControl, val format: NoiseFormat) : Event
     data class Touch(val modes: TouchModes) : Event
     data class Assistant(val code: Int) : Event
+    data class VoiceGuidance(val enabled: Boolean) : Event
+    /** Volume of voice guidance and notification tones, -2..+2. */
+    data class PromptVolume(val volume: Int) : Event
 
     /**
      * A touch on an earbud, e.g. "keyRDoubleTap". Reported for every touch, including on a sensor
@@ -138,6 +153,13 @@ sealed interface Event {
 object Parser {
     fun parse(message: Message): Event {
         val p = message.payload
+        if (message.type == MessageType.COMMAND_2 && p.size >= 3 && p[0].u() in setOf(0x47, 0x49)) {
+            return when (p[1].u()) {
+                0x01 -> Event.VoiceGuidance(enabled = p[2].u() == 0x00)
+                0x20 -> Event.PromptVolume(p[2].toInt()) // signed
+                else -> Event.Other(message)
+            }
+        }
         if (message.type != MessageType.COMMAND_1 || p.isEmpty()) return Event.Other(message)
         return when (p[0].u()) {
             0x01 -> Event.InitReply

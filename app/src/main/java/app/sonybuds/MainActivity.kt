@@ -91,6 +91,8 @@ class MainActivity : ComponentActivity() {
                         callPermissionMissing = callPermissionMissing,
                         onRequestCallPermission = { callPermission.launch(Manifest.permission.ANSWER_PHONE_CALLS) },
                         onLock = BudsSession::setLocked,
+                        onPromptVolume = BudsSession::setPromptVolume,
+                        onVoiceGuidance = BudsSession::setVoiceGuidance,
                     )
                 }
             }

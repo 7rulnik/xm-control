@@ -125,6 +125,22 @@ class ProtocolTest {
     }
 
     @Test
+    fun promptSettings() {
+        fun parse(h: String) = Parser.parse(Message(MessageType.COMMAND_2, 0, hex(h)))
+        // Seen on fw 6.1.0.
+        assertEquals(Event.VoiceGuidance(true), parse("47010001"))
+        assertEquals(Event.VoiceGuidance(false), parse("490101"))
+        assertEquals(Event.PromptVolume(0), parse("472000"))
+        assertEquals(Event.PromptVolume(-2), parse("4920fe"))
+        assertEquals("4820fe00", Requests.setPromptVolume(-2).payload.toHex())
+        assertEquals("4820fe00", Requests.setPromptVolume(-5).payload.toHex()) // clamped
+        assertEquals(MessageType.COMMAND_2, Requests.setPromptVolume(0).type)
+        assertEquals("480101", Requests.setVoiceGuidance(false).payload.toHex())
+        // The unsolicited connected-devices list is still Other.
+        assertTrue(parse("390202") is Event.Other)
+    }
+
+    @Test
     fun voiceAssistantSetting() {
         fun parse(h: String) = Parser.parse(Message(MessageType.COMMAND_1, 0, hex(h)))
         // Seen on fw 6.1.0: phone assistant (30), then off (ff) after f8 04 ff.
