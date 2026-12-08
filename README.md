@@ -60,7 +60,8 @@ Sony Sound Connect (`.consult/sony_snoop.py` extracts Sony frames from `btsnoop_
 
 - Battery: `22 00` → `23 00 lvl chg` (also answers `22 09`/`22 0a` with junk).
 - Noise control kind **0x19**: get `66 19` → `67 19 01 on ambient 00 level 00 00`; notify `69 19 …`;
-  during Quick Attention byte 2 is `00`. (`66 17` answers all zeros.) `66 30` → `67 30 02` (unknown).
+  during Quick Attention byte 2 is `00`; set `68 19 01 on ambient focus level 00 00` (confirmed).
+  (`66 17` answers all zeros.) `66 30` → `67 30 02` (unknown).
 - **Touch panel on/off is `d8 d3 00 00|01`** (read `d6 d3` → `d7 d3 00 xx`), not Gadgetbridge's `d8 d2`
   (refused). With the panel off the firmware ignores every touch **and reports none** (no `keyR…`), so it
   is a real lock but not remappable.
