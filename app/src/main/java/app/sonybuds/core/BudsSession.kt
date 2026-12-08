@@ -61,6 +61,8 @@ data class BudsState(
     val case: Battery? = null,
     val noise: NoiseControl? = null,
     val touch: TouchModes? = null,
+    /** Touch-and-hold voice assistant code (ff = off); it needs a Playback sensor to live on. */
+    val assistant: Int? = null,
     val touchBusy: Boolean = false,
     val message: String? = null,
     val lastGesture: String? = null,
@@ -75,6 +77,9 @@ data class BudsState(
 object BudsSession {
     const val OWNER_UI = "ui"
     const val OWNER_SERVICE = "service"
+    private const val OWNER_DEBUG = "debug"
+    const val ASSISTANT_OFF = 0xff
+    private const val ASSISTANT_PHONE = 0x30
 
     private lateinit var context: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -86,6 +91,7 @@ object BudsSession {
     private var loopJob: Job? = null
     private var connection: BudsConnection? = null
     private var noiseFormat: NoiseFormat? = null
+    private var debugRelease: Job? = null
     /** A gesture changed noise control; announce the earbuds' confirmation if it comes before this. */
     private var announceUntil = 0L
 
@@ -170,6 +176,7 @@ object BudsSession {
             conn.send(Requests.budsBattery())
             conn.send(Requests.caseBattery())
             conn.send(Requests.getTouchModes())
+            conn.send(Requests.getVoiceAssistant())
             probeNoiseControl(conn)
 
             val error = conn.closed.await()
@@ -222,6 +229,7 @@ object BudsSession {
                 }
             }
             is Event.Touch -> _state.update { it.copy(touch = event.modes) }
+            is Event.Assistant -> _state.update { it.copy(assistant = event.code) }
             is Event.Key -> onGesture(event.side, event.gesture)
             Event.InitReply, is Event.Other -> Unit
         }
@@ -268,6 +276,12 @@ object BudsSession {
         _state.update { it.copy(touchBusy = true, message = null) }
         scope.launch {
             try {
+                // The firmware refuses layouts without Playback while touch-and-hold assistant is on
+                // (the assistant lives on the Playback sensor), so switch the assistant off first.
+                val needsAssistantOff = left != TouchFunction.PLAYBACK && right != TouchFunction.PLAYBACK
+                if (needsAssistantOff && _state.value.assistant != ASSISTANT_OFF) {
+                    setAssistantAndWait(conn, ASSISTANT_OFF)
+                }
                 val echo = async(start = CoroutineStart.UNDISPATCHED) {
                     conn.events.first { it is Event.Touch } as Event.Touch
                 }
@@ -285,6 +299,63 @@ object BudsSession {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 _state.update { it.copy(touchBusy = false, message = e.message) }
+            }
+        }
+    }
+
+    /** Turns touch-and-hold voice assistant on (phone's assistant) or off. */
+    fun setAssistant(enabled: Boolean) {
+        val conn = connection ?: return
+        scope.launch {
+            try {
+                setAssistantAndWait(conn, if (enabled) ASSISTANT_PHONE else ASSISTANT_OFF)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _state.update { it.copy(message = e.message) }
+            }
+        }
+    }
+
+    private suspend fun setAssistantAndWait(conn: BudsConnection, code: Int) = coroutineScope {
+        val echo = async(start = CoroutineStart.UNDISPATCHED) { conn.events.first { it is Event.Assistant } }
+        conn.send(Requests.setVoiceAssistant(code))
+        withTimeoutOrNull(2000) { echo.await() }
+        echo.cancel()
+    }
+
+    /**
+     * Debug: send a raw COMMAND_1 payload (hex) and keep the link up for two minutes so replies are
+     * logged. Factory reset (f8 09) and power (24) are refused.
+     */
+    fun debugSend(hex: String) {
+        val clean = hex.lowercase().filter { it.isLetterOrDigit() }
+        if (clean.length % 2 != 0 || clean.isEmpty() || !clean.all { it in "0123456789abcdef" }) {
+            Log.w(TAG, "raw: bad hex '$hex'")
+            return
+        }
+        if (clean.startsWith("f809") || clean.startsWith("24")) {
+            Log.w(TAG, "raw: refusing $clean (factory reset / power)")
+            return
+        }
+        val payload = ByteArray(clean.length / 2) { clean.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+        acquire(OWNER_DEBUG)
+        debugRelease?.cancel()
+        debugRelease = scope.launch {
+            kotlinx.coroutines.delay(120_000)
+            release(OWNER_DEBUG)
+        }
+        scope.launch {
+            val connected = withTimeoutOrNull(15_000) { state.first { it.status == Status.Connected } }
+            val conn = connection
+            if (connected == null || conn == null) {
+                Log.w(TAG, "raw: not connected (${state.value.status})")
+                return@launch
+            }
+            try {
+                conn.send(Request(app.sonybuds.protocol.MessageType.COMMAND_1, payload, "raw"))
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "raw: ${e.message}")
             }
         }
     }

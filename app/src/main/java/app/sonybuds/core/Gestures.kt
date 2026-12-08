@@ -1,9 +1,14 @@
 package app.sonybuds.core
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.SystemClock
+import android.telecom.TelecomManager
+import android.util.Log
 import android.view.KeyEvent
 import app.sonybuds.protocol.Gesture
 import app.sonybuds.protocol.NoiseMode
@@ -16,17 +21,21 @@ enum class GestureAction(val label: String) {
     NOTHING("Nothing"),
     VOLUME_UP("Volume up"),
     VOLUME_DOWN("Volume down"),
-    PLAY_PAUSE("Play / pause"),
+    PLAY_PAUSE("Play / pause · answer / end call"),
     NEXT_TRACK("Next track"),
     PREVIOUS_TRACK("Previous track"),
     NOISE_AMBIENT_TOGGLE("Noise cancelling ↔ ambient"),
     NOISE_CYCLE("Cancelling → ambient → off"),
 }
 
+/** Left: volume and noise control. Right: what Sony's Playback function does. */
 private val DEFAULTS = mapOf(
-    Gesture.TAP to GestureAction.VOLUME_UP,
-    Gesture.DOUBLE_TAP to GestureAction.VOLUME_DOWN,
-    Gesture.TRIPLE_TAP to GestureAction.NOISE_AMBIENT_TOGGLE,
+    (Side.LEFT to Gesture.TAP) to GestureAction.VOLUME_UP,
+    (Side.LEFT to Gesture.DOUBLE_TAP) to GestureAction.VOLUME_DOWN,
+    (Side.LEFT to Gesture.TRIPLE_TAP) to GestureAction.NOISE_AMBIENT_TOGGLE,
+    (Side.RIGHT to Gesture.TAP) to GestureAction.PLAY_PAUSE,
+    (Side.RIGHT to Gesture.DOUBLE_TAP) to GestureAction.NEXT_TRACK,
+    (Side.RIGHT to Gesture.TRIPLE_TAP) to GestureAction.PREVIOUS_TRACK,
 )
 
 data class GestureConfig(
@@ -36,7 +45,10 @@ data class GestureConfig(
     val actions: Map<Pair<Side, Gesture>, GestureAction> = emptyMap(),
 ) {
     fun action(side: Side, gesture: Gesture): GestureAction =
-        actions[side to gesture] ?: DEFAULTS.getValue(gesture)
+        actions[side to gesture] ?: DEFAULTS.getValue(side to gesture)
+
+    val usesCalls: Boolean
+        get() = Side.entries.any { side -> Gesture.entries.any { action(side, it) == GestureAction.PLAY_PAUSE } }
 }
 
 /** Persisted gesture mapping and the background-mode switch. */
@@ -91,7 +103,8 @@ object GestureActions {
             GestureAction.VOLUME_DOWN -> audio.adjustSuggestedStreamVolume(
                 AudioManager.ADJUST_LOWER, AudioManager.USE_DEFAULT_STREAM_TYPE, 0,
             )
-            GestureAction.PLAY_PAUSE -> mediaKey(audio, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            GestureAction.PLAY_PAUSE ->
+                if (!handleCall(context, audio)) mediaKey(audio, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             GestureAction.NEXT_TRACK -> mediaKey(audio, KeyEvent.KEYCODE_MEDIA_NEXT)
             GestureAction.PREVIOUS_TRACK -> mediaKey(audio, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             GestureAction.NOISE_AMBIENT_TOGGLE -> BudsSession.changeNoise { mode ->
@@ -105,6 +118,25 @@ object GestureActions {
                 }
             }
         }
+    }
+
+    /** Ringing: answer. In a call: hang up. Returns false when there is no call. */
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun handleCall(context: Context, audio: AudioManager): Boolean {
+        val mode = audio.mode
+        if (mode != AudioManager.MODE_RINGTONE && mode != AudioManager.MODE_IN_CALL &&
+            mode != AudioManager.MODE_IN_COMMUNICATION
+        ) {
+            return false
+        }
+        if (context.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED) {
+            Log.w("SonyBuds", "call gesture ignored: ANSWER_PHONE_CALLS not granted")
+            return true
+        }
+        val telecom = context.getSystemService(TelecomManager::class.java)
+        if (mode == AudioManager.MODE_RINGTONE) telecom.acceptRingingCall() else telecom.endCall()
+        return true
     }
 
     private fun mediaKey(audio: AudioManager, code: Int) {

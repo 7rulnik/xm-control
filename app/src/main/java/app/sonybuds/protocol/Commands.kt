@@ -64,6 +64,7 @@ object Requests {
     private const val SETTING_GET = 0xf6
     private const val SETTING_SET = 0xf8
     private const val SETTING_TOUCH = 0x03
+    private const val SETTING_ASSISTANT = 0x04
 
     fun init() = Request(MessageType.COMMAND_1, bytes(0x00, 0x00), "init")
 
@@ -91,6 +92,12 @@ object Requests {
 
     fun getTouchModes() = Request(MessageType.COMMAND_1, bytes(SETTING_GET, SETTING_TOUCH), "get touch")
 
+    /** Touch-and-hold voice assistant: ff = off, 30 = phone's assistant, 31 = Google, 32 = Alexa. */
+    fun getVoiceAssistant() = Request(MessageType.COMMAND_1, bytes(SETTING_GET, SETTING_ASSISTANT), "get assistant")
+
+    fun setVoiceAssistant(code: Int) =
+        Request(MessageType.COMMAND_1, bytes(SETTING_SET, SETTING_ASSISTANT, code), "set assistant")
+
     fun setTouchModes(left: TouchFunction, right: TouchFunction) = Request(
         MessageType.COMMAND_1,
         bytes(SETTING_SET, SETTING_TOUCH, 0x02, left.code, right.code),
@@ -112,6 +119,7 @@ sealed interface Event {
     data class CaseBattery(val level: Int, val charging: Boolean) : Event
     data class Noise(val control: NoiseControl, val format: NoiseFormat) : Event
     data class Touch(val modes: TouchModes) : Event
+    data class Assistant(val code: Int) : Event
 
     /**
      * A touch on an earbud, e.g. "keyRDoubleTap". Reported for every touch, including on a sensor
@@ -179,6 +187,7 @@ object Parser {
     }
 
     private fun parseTouch(p: ByteArray): Event? {
+        if (p.size == 3 && p[1].u() == 0x04) return Event.Assistant(p[2].u())
         if (p.size != 5 || p[1].u() != 0x03) return null
         return Event.Touch(TouchModes(p[3].u(), p[4].u()))
     }

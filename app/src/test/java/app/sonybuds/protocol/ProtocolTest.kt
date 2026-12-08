@@ -120,4 +120,14 @@ class ProtocolTest {
         // Operation reports ("opPlay") are separate messages and not gestures.
         assertTrue(parse("c90100066f70506c617900") is Event.Other)
     }
+
+    @Test
+    fun voiceAssistantSetting() {
+        fun parse(h: String) = Parser.parse(Message(MessageType.COMMAND_1, 0, hex(h)))
+        // Seen on fw 6.1.0: phone assistant (30), then off (ff) after f8 04 ff.
+        assertEquals(Event.Assistant(0x30), parse("f70430"))
+        assertEquals(Event.Assistant(0xff), parse("f904ff"))
+        assertEquals("f804ff", Requests.setVoiceAssistant(0xff).payload.toHex())
+        assertEquals("f604", Requests.getVoiceAssistant().payload.toHex())
+    }
 }

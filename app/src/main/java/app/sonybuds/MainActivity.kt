@@ -15,6 +15,9 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -43,6 +46,10 @@ class MainActivity : ComponentActivity() {
                     val bluetoothPermission = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestPermission(),
                     ) { granted -> if (granted) BudsSession.poke() }
+                    var callPermissionMissing by remember { mutableStateOf(!hasCallPermission()) }
+                    val callPermission = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission(),
+                    ) { granted -> callPermissionMissing = !granted }
                     val notificationPermission = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestPermission(),
                     ) { /* the service runs either way; this only makes its notification visible */ }
@@ -80,11 +87,17 @@ class MainActivity : ComponentActivity() {
                         },
                         onAnnounce = GestureSettings::setAnnounce,
                         onGestureAction = GestureSettings::setAction,
+                        onAssistant = BudsSession::setAssistant,
+                        callPermissionMissing = callPermissionMissing,
+                        onRequestCallPermission = { callPermission.launch(Manifest.permission.ANSWER_PHONE_CALLS) },
                     )
                 }
             }
         }
     }
+
+    private fun hasCallPermission() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
 
     private fun hasBluetoothPermission() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED

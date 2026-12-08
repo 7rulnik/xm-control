@@ -18,6 +18,12 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 adb logcat -s SonyBuds   # every frame in/out
 ```
 
+Debug probe (adb only, guarded by the DUMP permission; refuses `f8 09` factory reset and `24` power):
+
+```sh
+adb shell am broadcast -a app.sonybuds.RAW -n app.sonybuds/.service.DebugReceiver --es hex f604
+```
+
 ## Protocol notes (WF-1000XM5, fw 6.1.0)
 
 - Frame `3e | type seq len[4] payload checksum | 3c`, bytes 3c/3d/3e escaped as `3d, b & ef`.
@@ -30,8 +36,10 @@ adb logcat -s SonyBuds   # every frame in/out
   `6x 17 01 on ambient focus level`, 7 bytes, no wind byte.
 - Touch functions: get `f6 03`, set `f8 03 02 L R`, notify `f9 03 02 L R`.
   Codes: noise control `35`, playback `20`, volume `10`, none `ff`. Rejected sets are answered with
-  the unchanged values. Rule seen on fw 6.1.0: Playback (`20`) must be on at least one side, and
-  Volume (`10`) is never accepted.
+  the unchanged values. Rule seen on fw 6.1.0: while touch-and-hold voice assistant is on
+  (`f6 04` → `f7 04 30`), Playback (`20`) must be on at least one side. Turn the assistant off with
+  `f8 04 ff` and any combination of `35`/`20`/`ff` is accepted, including `ff ff` (both None).
+  Volume (`10`) is never accepted. The app turns the assistant off itself when needed.
 - Touch events: `c9 01` + length-prefixed strings `[key, op, …]`, e.g. `keyRTap`, `keyRDoubleTap`,
   `keyRTripleTap` (also on a sensor set to None; touch-and-hold is not reported there). Firmware
   actions come as separate `c9` messages with an op (`opPlay`, `opPause`, `opNC`, `opASM`).

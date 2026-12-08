@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.sonybuds.core.Battery
+import app.sonybuds.core.BudsSession
 import app.sonybuds.core.BudsState
 import app.sonybuds.core.GestureAction
 import app.sonybuds.core.GestureConfig
@@ -57,6 +58,9 @@ fun BudsScreen(
     onBackground: (Boolean) -> Unit,
     onAnnounce: (Boolean) -> Unit,
     onGestureAction: (Side, Gesture, GestureAction) -> Unit,
+    onAssistant: (Boolean) -> Unit,
+    callPermissionMissing: Boolean,
+    onRequestCallPermission: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -69,9 +73,9 @@ fun BudsScreen(
         Header(state, onRetry, onRequestPermission)
         if (state.status == Status.Connected) {
             state.noise?.let { NoiseCard(it, onNoise) }
-            state.touch?.let { TouchCard(it, state.touchBusy, onTouch) }
+            state.touch?.let { TouchCard(it, state.assistant, state.touchBusy, onTouch, onAssistant) }
         }
-        GesturesCard(state, gestures, onBackground, onAnnounce, onGestureAction)
+        GesturesCard(state, gestures, onBackground, onAnnounce, onGestureAction, callPermissionMissing, onRequestCallPermission)
         state.message?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
@@ -168,7 +172,13 @@ private val touchOptions = listOf(
 )
 
 @Composable
-private fun TouchCard(modes: TouchModes, busy: Boolean, onTouch: (TouchFunction, TouchFunction) -> Unit) {
+private fun TouchCard(
+    modes: TouchModes,
+    assistant: Int?,
+    busy: Boolean,
+    onTouch: (TouchFunction, TouchFunction) -> Unit,
+    onAssistant: (Boolean) -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -180,6 +190,22 @@ private fun TouchCard(modes: TouchModes, busy: Boolean, onTouch: (TouchFunction,
             }
             TouchRow("Right", modes.right, modes.rightCode, enabled = !busy) { f ->
                 onTouch(modes.left ?: TouchFunction.NOISE_CONTROL, f)
+            }
+            val hasPlayback = modes.left == TouchFunction.PLAYBACK || modes.right == TouchFunction.PLAYBACK
+            if (hasPlayback) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Hold Playback earbud for assistant", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = assistant != null && assistant != BudsSession.ASSISTANT_OFF,
+                        onCheckedChange = onAssistant,
+                        enabled = !busy && assistant != null,
+                    )
+                }
+            } else {
+                Text(
+                    "No earbud has Playback, so touch-and-hold for the assistant is off.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
     }
@@ -225,13 +251,15 @@ private fun GesturesCard(
     onBackground: (Boolean) -> Unit,
     onAnnounce: (Boolean) -> Unit,
     onAction: (Side, Gesture, GestureAction) -> Unit,
+    callPermissionMissing: Boolean,
+    onRequestCallPermission: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Custom gestures", style = MaterialTheme.typography.titleMedium)
             Text(
                 "An earbud set to None (custom) runs these actions instead. " +
-                    "Sony requires Playback on the other one.",
+                    "Both can be None; the app then turns off touch-and-hold assistant.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -270,6 +298,16 @@ private fun GesturesCard(
                 Text(if (side == Side.LEFT) "Left earbud" else "Right earbud", style = MaterialTheme.typography.labelLarge)
                 for ((gesture, name) in gestureNames) {
                     ActionPicker(name, config.action(side, gesture)) { onAction(side, gesture, it) }
+                }
+            }
+            if (customSides.isNotEmpty() && config.usesCalls && callPermissionMissing) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Allow the app to answer and end calls with Play / pause.",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedButton(onClick = onRequestCallPermission) { Text("Allow") }
                 }
             }
             state.lastGesture?.let {
