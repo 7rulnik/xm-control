@@ -72,6 +72,9 @@ object Requests {
 
     fun caseBattery() = Request(MessageType.COMMAND_1, bytes(BATTERY_GET, BATTERY_CASE), "battery case")
 
+    /** Over-ear headphones: one battery. Earbuds don't answer it. */
+    fun singleBattery() = Request(MessageType.COMMAND_1, bytes(BATTERY_GET, 0x00), "battery single")
+
     fun getNoiseControl(kind: Int) =
         Request(MessageType.COMMAND_1, bytes(NOISE_GET, kind), "get noise %02x".format(kind))
 
@@ -133,6 +136,7 @@ sealed interface Event {
     data object InitReply : Event
     data class BudsBattery(val left: Int, val leftCharging: Boolean, val right: Int, val rightCharging: Boolean) : Event
     data class CaseBattery(val level: Int, val charging: Boolean) : Event
+    data class SingleBattery(val level: Int, val charging: Boolean) : Event
     data class Noise(val control: NoiseControl, val format: NoiseFormat) : Event
     data class Touch(val modes: TouchModes) : Event
     data class Assistant(val code: Int) : Event
@@ -175,6 +179,7 @@ object Parser {
         p.size >= 6 && (p[1].u() == 0x09 || p[1].u() == 0x01) ->
             Event.BudsBattery(p[2].u(), p[3].u() == 1, p[4].u(), p[5].u() == 1)
         p.size >= 4 && p[1].u() == 0x0a -> Event.CaseBattery(p[2].u(), p[3].u() == 1)
+        p.size >= 4 && p[1].u() == 0x00 -> Event.SingleBattery(p[2].u(), p[3].u() == 1)
         else -> null
     }
 
@@ -215,6 +220,9 @@ object Parser {
     private fun parseTouch(p: ByteArray): Event? {
         if (p.size == 3 && p[1].u() == 0x04) return Event.Assistant(p[2].u())
         if (p.size != 5 || p[1].u() != 0x03) return null
+        // Over-ear models answer f6 03 with something else (WH-1000XM6: 02 04 98); only the earbud
+        // touch-function codes make this a touch layout.
+        if (TouchFunction.from(p[3].u()) == null || TouchFunction.from(p[4].u()) == null) return null
         return Event.Touch(TouchModes(p[3].u(), p[4].u()))
     }
 }

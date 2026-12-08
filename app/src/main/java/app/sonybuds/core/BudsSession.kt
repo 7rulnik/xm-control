@@ -53,9 +53,16 @@ sealed interface Status {
 
 data class Battery(val level: Int, val charging: Boolean)
 
+data class DeviceInfo(val address: String, val name: String, val connected: Boolean)
+
 data class BudsState(
     val status: Status = Status.Idle,
     val deviceName: String? = null,
+    val deviceAddress: String? = null,
+    /** Paired Sony devices to choose from. */
+    val devices: List<DeviceInfo> = emptyList(),
+    /** Single battery (over-ear headphones). */
+    val battery: Battery? = null,
     val left: Battery? = null,
     val right: Battery? = null,
     val case: Battery? = null,
@@ -154,13 +161,22 @@ object BudsSession {
             _state.update { it.copy(status = Status.BluetoothOff) }
             return false
         }
-        val device = DeviceFinder.find(context, adapter)
+        val connectedNow = DeviceFinder.connectedAudioDevices(context, adapter)
+        val devices = DeviceFinder.candidates(adapter).map {
+            DeviceInfo(it.address, it.alias ?: it.name ?: it.address, it in connectedNow)
+        }
+        _state.update { it.copy(devices = devices) }
+        val device = DeviceFinder.find(context, adapter, GestureSettings.preferredDevice)
         if (device == null) {
             _state.update { it.copy(status = Status.NoDevice) }
             return false
         }
-        _state.update { it.copy(deviceName = device.alias ?: device.name) }
-        if (device !in DeviceFinder.connectedAudioDevices(context, adapter)) {
+        if (_state.value.deviceAddress != device.address) {
+            noiseFormat = null
+            _state.update { BudsState(devices = it.devices, lastGesture = it.lastGesture) }
+        }
+        _state.update { it.copy(deviceName = device.alias ?: device.name, deviceAddress = device.address) }
+        if (device !in connectedNow) {
             _state.update { it.copy(status = Status.NotConnected) }
             return false
         }
@@ -177,6 +193,7 @@ object BudsSession {
             if (GestureSettings.config.value.announce) Announcer.warmUp()
             conn.send(Requests.budsBattery())
             conn.send(Requests.caseBattery())
+            conn.send(Requests.singleBattery())
             conn.send(Requests.getTouchModes())
             conn.send(Requests.getVoiceAssistant())
             conn.send(Requests.getVoiceGuidance())
@@ -221,6 +238,9 @@ object BudsSession {
                     left = Battery(event.left, event.leftCharging).takeIf { event.left > 0 },
                     right = Battery(event.right, event.rightCharging).takeIf { event.right > 0 },
                 )
+            }
+            is Event.SingleBattery -> _state.update {
+                it.copy(battery = Battery(event.level, event.charging))
             }
             is Event.CaseBattery -> _state.update {
                 it.copy(case = Battery(event.level, event.charging).takeIf { event.level > 0 })
@@ -348,12 +368,12 @@ object BudsSession {
         val locked = GestureSettings.config.value.locked
         val none = TouchFunction.NONE.code
         if (locked) {
-            val touch = _state.value.touch
+            val touch = _state.value.touch // null unless the device reported an earbud touch layout
             if (touch != null && (touch.leftCode != none || touch.rightCode != none)) {
                 GestureSettings.savedLayout = Triple(touch.leftCode, touch.rightCode, _state.value.assistant ?: ASSISTANT_OFF)
                 applyTouch(conn, none, none)
             }
-        } else {
+        } else if (_state.value.touch != null) {
             GestureSettings.savedLayout?.let { (left, right, assistant) ->
                 if (applyTouch(conn, left, right) && assistant != ASSISTANT_OFF) setAssistantAndWait(conn, assistant)
                 GestureSettings.savedLayout = null
@@ -372,6 +392,14 @@ object BudsSession {
     fun setPromptVolume(volume: Int) {
         _state.update { it.copy(promptVolume = volume) }
         send(Requests.setPromptVolume(volume))
+    }
+
+    /** Switch to another paired Sony device; the session reconnects to it. */
+    fun selectDevice(address: String) {
+        if (address == _state.value.deviceAddress) return
+        GestureSettings.preferredDevice = address
+        connection?.close()
+        poke()
     }
 
     /** Turns touch-and-hold voice assistant on (phone's assistant) or off. */

@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
                         onLock = BudsSession::setLocked,
                         onPromptVolume = BudsSession::setPromptVolume,
                         onVoiceGuidance = BudsSession::setVoiceGuidance,
+                        onSelectDevice = BudsSession::selectDevice,
                     )
                 }
             }

@@ -149,4 +149,11 @@ class ProtocolTest {
         assertEquals("f804ff", Requests.setVoiceAssistant(0xff).payload.toHex())
         assertEquals("f604", Requests.getVoiceAssistant().payload.toHex())
     }
+
+    @Test
+    fun overEarAnswerToTouchQueryIsNotATouchLayout() {
+        // WH-1000XM6 answers f6 03 with unrelated values; must not be mistaken for earbud functions.
+        assertTrue(Parser.parse(Message(MessageType.COMMAND_1, 0, hex("f703020498"))) is Event.Other)
+        assertTrue(Parser.parse(Message(MessageType.COMMAND_1, 0, hex("f7030204d0"))) is Event.Other)
+    }
 }

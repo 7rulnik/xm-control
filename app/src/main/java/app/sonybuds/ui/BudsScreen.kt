@@ -64,6 +64,7 @@ fun BudsScreen(
     onLock: (Boolean) -> Unit,
     onPromptVolume: (Int) -> Unit,
     onVoiceGuidance: (Boolean) -> Unit,
+    onSelectDevice: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -73,7 +74,7 @@ fun BudsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Header(state, onRetry, onRequestPermission)
+        Header(state, onRetry, onRequestPermission, onSelectDevice)
         LockRow(gestures.locked, onLock)
         if (state.status == Status.Connected) {
             state.noise?.let { NoiseCard(it, onNoise) }
@@ -90,9 +91,14 @@ fun BudsScreen(
 }
 
 @Composable
-private fun Header(state: BudsState, onRetry: () -> Unit, onRequestPermission: () -> Unit) {
+private fun Header(
+    state: BudsState,
+    onRetry: () -> Unit,
+    onRequestPermission: () -> Unit,
+    onSelectDevice: (String) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(state.deviceName ?: "Earbuds", style = MaterialTheme.typography.headlineSmall)
+        DevicePicker(state, onSelectDevice)
         when (val s = state.status) {
             Status.Connected -> BatteryRow(state)
             Status.Connecting, Status.Idle -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -172,6 +178,32 @@ private fun LockRow(locked: Boolean, onLock: (Boolean) -> Unit) {
 }
 
 @Composable
+private fun DevicePicker(state: BudsState, onSelect: (String) -> Unit) {
+    val title = state.deviceName ?: "Sony headphones"
+    if (state.devices.size <= 1) {
+        Text(title, style = MaterialTheme.typography.headlineSmall)
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        androidx.compose.material3.TextButton(onClick = { open = true }) {
+            Text("$title ▾", style = MaterialTheme.typography.headlineSmall)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (device in state.devices) {
+                DropdownMenuItem(
+                    text = { Text(device.name + if (device.connected) "  · connected" else "") },
+                    onClick = {
+                        open = false
+                        onSelect(device.address)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun RetryText(text: String, onRetry: () -> Unit) {
     Text(text, style = MaterialTheme.typography.bodyMedium)
     Button(onClick = onRetry) { Text("Retry") }
@@ -180,7 +212,12 @@ private fun RetryText(text: String, onRetry: () -> Unit) {
 @Composable
 private fun BatteryRow(state: BudsState) {
     fun label(name: String, b: Battery?) = b?.let { "$name ${it.level}%${if (it.charging) " ⚡" else ""}" }
-    val parts = listOfNotNull(label("L", state.left), label("R", state.right), label("Case", state.case))
+    val parts = listOfNotNull(
+        label("Battery", state.battery),
+        label("L", state.left),
+        label("R", state.right),
+        label("Case", state.case),
+    )
     Text(
         if (parts.isEmpty()) "Battery: …" else parts.joinToString("   "),
         style = MaterialTheme.typography.titleMedium,

@@ -52,3 +52,21 @@ adb shell am broadcast -a app.sonybuds.RAW -n app.sonybuds/.service.DebugReceive
 - Other unsolicited: `a5 01 00 01|02 00` playback playing/paused, `a9 20 vv` volume.
 
 Protocol knowledge comes from reading Gadgetbridge (AGPL) as reference; no code is copied.
+
+## WH-1000XM6 (fw 3.1.5) — findings so far
+
+Same RFCOMM service and framing. Init reply `01 00 03 00 30 32 00 00`. Learned partly from an HCI snoop of
+Sony Sound Connect (`.consult/sony_snoop.py` extracts Sony frames from `btsnoop_hci.log`).
+
+- Battery: `22 00` → `23 00 lvl chg` (also answers `22 09`/`22 0a` with junk).
+- Noise control kind **0x19**: get `66 19` → `67 19 01 on ambient 00 level 00 00`; notify `69 19 …`;
+  during Quick Attention byte 2 is `00`. (`66 17` answers all zeros.) `66 30` → `67 30 02` (unknown).
+- **Touch panel on/off is `d8 d3 00 00|01`** (read `d6 d3` → `d7 d3 00 xx`), not Gadgetbridge's `d8 d2`
+  (refused). With the panel off the firmware ignores every touch **and reports none** (no `keyR…`), so it
+  is a real lock but not remappable.
+- Gestures with the panel on: `keyRDoubleTap`, `keyR{Up,Down,Right,Left}Flick`, `keyRHold` (no firmware
+  action while assistant `f7 04 ff` is off), `keyCustomBtn` (NC/AMB button). Palm cover: only
+  `opQAStart`/`opQAEnd`.
+- Equalizer: get `56 04` → `57 04 preset 0a b1..b10` (6 = flat), set `58 04 preset 00`, notify
+  `59 04 preset 0a b1..b10`; bands `5a 04` → 31 Hz … 16 kHz.
+- `f6 03` → `f7 03 02 04 xx`: a value that changes by itself; writes are ignored. Not a touch layout.

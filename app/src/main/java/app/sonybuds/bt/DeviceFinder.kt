@@ -18,9 +18,16 @@ private val SONY_NAME = Regex("""^(WF-|WH-|LinkBuds|ULT WEAR|INZONE)""")
  * has a Sony name), preferring one that is connected for audio right now.
  */
 object DeviceFinder {
+    /** Paired Sony devices with the control service, by name. */
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun find(context: Context, adapter: BluetoothAdapter): BluetoothDevice? {
-        val candidates = adapter.bondedDevices.filter { it.isSony() }
+    fun candidates(adapter: BluetoothAdapter): List<BluetoothDevice> =
+        adapter.bondedDevices.filter { it.isSony() }.sortedBy { it.alias ?: it.name }
+
+    /** The preferred device if it is still paired, else one connected right now, else any. */
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun find(context: Context, adapter: BluetoothAdapter, preferred: String?): BluetoothDevice? {
+        val candidates = candidates(adapter)
+        candidates.firstOrNull { it.address == preferred }?.let { return it }
         if (candidates.size <= 1) return candidates.firstOrNull()
         val connected = connectedAudioDevices(context, adapter)
         return candidates.firstOrNull { it in connected } ?: candidates.first()

@@ -95,6 +95,11 @@ object GestureSettings {
         _config.value = _config.value.copy(locked = locked)
     }
 
+    /** Bluetooth address of the device the user picked; null = choose automatically. */
+    var preferredDevice: String?
+        get() = prefs.getString("device", null)
+        set(value) = prefs.edit().putString("device", value).apply()
+
     /** Touch layout (left, right, assistant codes) to restore on unlock; null if nothing to restore. */
     var savedLayout: Triple<Int, Int, Int>?
         get() = prefs.getString("savedLayout", null)
