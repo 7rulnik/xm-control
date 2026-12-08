@@ -242,6 +242,7 @@ private val gestureNames = listOf(
     Gesture.TAP to "Tap",
     Gesture.DOUBLE_TAP to "Double tap",
     Gesture.TRIPLE_TAP to "Triple tap",
+    Gesture.HOLD to "Touch and hold",
 )
 
 @Composable

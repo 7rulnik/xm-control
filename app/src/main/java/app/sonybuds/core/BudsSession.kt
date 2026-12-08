@@ -248,6 +248,7 @@ object BudsSession {
             Gesture.TAP -> "tap"
             Gesture.DOUBLE_TAP -> "double tap"
             Gesture.TRIPLE_TAP -> "triple tap"
+            Gesture.HOLD -> "hold"
         }
         _state.update { it.copy(lastGesture = "$sideName $gestureName → ${action.label}") }
     }

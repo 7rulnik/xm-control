@@ -117,6 +117,9 @@ class ProtocolTest {
         assertEquals(Event.Key(Side.RIGHT, Gesture.DOUBLE_TAP), parse("c9010d6b657952446f75626c655461700000"))
         assertEquals(Event.Key(Side.RIGHT, Gesture.TRIPLE_TAP), parse("c9010d6b657952547269706c655461700000"))
         assertEquals(Event.Key(Side.LEFT, Gesture.TAP), parse("c901076b65794c5461700000"))
+        // Touch-and-hold, reported once both sensors are None and the assistant is off.
+        assertEquals(Event.Key(Side.LEFT, Gesture.HOLD), parse("c901086b65794c486f6c640000"))
+        assertEquals(Event.Key(Side.RIGHT, Gesture.HOLD), parse("c901086b657952486f6c640000"))
         // Operation reports ("opPlay") are separate messages and not gestures.
         assertTrue(parse("c90100066f70506c617900") is Event.Other)
     }

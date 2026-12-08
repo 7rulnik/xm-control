@@ -26,6 +26,7 @@ enum class GestureAction(val label: String) {
     PREVIOUS_TRACK("Previous track"),
     NOISE_AMBIENT_TOGGLE("Noise cancelling ↔ ambient"),
     NOISE_CYCLE("Cancelling → ambient → off"),
+    VOICE_ASSISTANT("Voice assistant"),
 }
 
 /** Left: volume and noise control. Right: what Sony's Playback function does. */
@@ -33,9 +34,11 @@ private val DEFAULTS = mapOf(
     (Side.LEFT to Gesture.TAP) to GestureAction.VOLUME_UP,
     (Side.LEFT to Gesture.DOUBLE_TAP) to GestureAction.VOLUME_DOWN,
     (Side.LEFT to Gesture.TRIPLE_TAP) to GestureAction.NOISE_AMBIENT_TOGGLE,
+    (Side.LEFT to Gesture.HOLD) to GestureAction.NOTHING,
     (Side.RIGHT to Gesture.TAP) to GestureAction.PLAY_PAUSE,
     (Side.RIGHT to Gesture.DOUBLE_TAP) to GestureAction.NEXT_TRACK,
     (Side.RIGHT to Gesture.TRIPLE_TAP) to GestureAction.PREVIOUS_TRACK,
+    (Side.RIGHT to Gesture.HOLD) to GestureAction.VOICE_ASSISTANT,
 )
 
 data class GestureConfig(
@@ -110,6 +113,7 @@ object GestureActions {
             GestureAction.NOISE_AMBIENT_TOGGLE -> BudsSession.changeNoise { mode ->
                 if (mode == NoiseMode.NOISE_CANCELLING) NoiseMode.AMBIENT else NoiseMode.NOISE_CANCELLING
             }
+            GestureAction.VOICE_ASSISTANT -> voiceAssistant(audio)
             GestureAction.NOISE_CYCLE -> BudsSession.changeNoise { mode ->
                 when (mode) {
                     NoiseMode.NOISE_CANCELLING -> NoiseMode.AMBIENT
@@ -137,6 +141,20 @@ object GestureActions {
         val telecom = context.getSystemService(TelecomManager::class.java)
         if (mode == AudioManager.MODE_RINGTONE) telecom.acceptRingingCall() else telecom.endCall()
         return true
+    }
+
+    /**
+     * A long press of the headset hook, as a wired headset sends it: the system's media key
+     * handling starts the voice assistant itself, so this works from the background.
+     */
+    private fun voiceAssistant(audio: AudioManager) {
+        val code = KeyEvent.KEYCODE_HEADSETHOOK
+        val now = SystemClock.uptimeMillis()
+        audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))
+        audio.dispatchMediaKeyEvent(
+            KeyEvent(now, now + 1000, KeyEvent.ACTION_DOWN, code, 1, 0, 0, 0, KeyEvent.FLAG_LONG_PRESS),
+        )
+        audio.dispatchMediaKeyEvent(KeyEvent(now, now + 1100, KeyEvent.ACTION_UP, code, 0))
     }
 
     private fun mediaKey(audio: AudioManager, code: Int) {

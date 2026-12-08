@@ -111,6 +111,8 @@ enum class Gesture(val wireName: String) {
     TAP("Tap"),
     DOUBLE_TAP("DoubleTap"),
     TRIPLE_TAP("TripleTap"),
+    /** One report per touch-and-hold (no duration); only reported while the voice assistant is off. */
+    HOLD("Hold"),
 }
 
 sealed interface Event {
