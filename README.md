@@ -45,6 +45,10 @@ adb shell am broadcast -a app.sonybuds.RAW -n app.sonybuds/.service.DebugReceive
   is off, one report per hold, no duration). 4+ taps on a None sensor are neither reported nor
   acted on by the firmware (built-in volume taps stop working there). Firmware
   actions come as separate `c9` messages with an op (`opPlay`, `opPause`, `opNC`, `opASM`).
+- Prompts (COMMAND_2): voice guidance get `46 01` → `47 01 00|01 ..` (00 = on), set `48 01 00|01`;
+  prompt volume get `46 20` → `47 20 vv` (signed −2..+2), set `48 20 vv 00`. The prompt volume also
+  sets the per-touch tone; −3 is refused, so taps can be made quieter but not silent. Voice guidance
+  off does not remove the touch tone.
 - Other unsolicited: `a5 01 00 01|02 00` playback playing/paused, `a9 20 vv` volume.
 
 Protocol knowledge comes from reading Gadgetbridge (AGPL) as reference; no code is copied.
