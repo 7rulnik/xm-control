@@ -55,6 +55,7 @@ fun BudsScreen(
     onNoise: (NoiseControl) -> Unit,
     onTouch: (TouchFunction, TouchFunction) -> Unit,
     onBackground: (Boolean) -> Unit,
+    onAnnounce: (Boolean) -> Unit,
     onGestureAction: (Side, Gesture, GestureAction) -> Unit,
 ) {
     Column(
@@ -70,7 +71,7 @@ fun BudsScreen(
             state.noise?.let { NoiseCard(it, onNoise) }
             state.touch?.let { TouchCard(it, state.touchBusy, onTouch) }
         }
-        GesturesCard(state, gestures, onBackground, onGestureAction)
+        GesturesCard(state, gestures, onBackground, onAnnounce, onGestureAction)
         state.message?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
@@ -222,6 +223,7 @@ private fun GesturesCard(
     state: BudsState,
     config: GestureConfig,
     onBackground: (Boolean) -> Unit,
+    onAnnounce: (Boolean) -> Unit,
     onAction: (Side, Gesture, GestureAction) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -241,6 +243,16 @@ private fun GesturesCard(
                     )
                 }
                 Switch(checked = config.background, onCheckedChange = onBackground)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Announce noise control", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Says the new mode in the earbuds when a gesture changes it.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(checked = config.announce, onCheckedChange = onAnnounce)
             }
 
             val touch = state.touch

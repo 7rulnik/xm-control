@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
                                 GestureService.stop(context)
                             }
                         },
+                        onAnnounce = GestureSettings::setAnnounce,
                         onGestureAction = GestureSettings::setAction,
                     )
                 }

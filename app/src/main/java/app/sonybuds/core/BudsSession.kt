@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import app.sonybuds.bt.BudsConnection
@@ -85,6 +86,8 @@ object BudsSession {
     private var loopJob: Job? = null
     private var connection: BudsConnection? = null
     private var noiseFormat: NoiseFormat? = null
+    /** A gesture changed noise control; announce the earbuds' confirmation if it comes before this. */
+    private var announceUntil = 0L
 
     fun init(context: Context) {
         this.context = context.applicationContext
@@ -163,6 +166,7 @@ object BudsSession {
             conn.open()
             connected = true
             _state.update { it.copy(status = Status.Connected) }
+            if (GestureSettings.config.value.announce) Announcer.warmUp()
             conn.send(Requests.budsBattery())
             conn.send(Requests.caseBattery())
             conn.send(Requests.getTouchModes())
@@ -212,6 +216,10 @@ object BudsSession {
             is Event.Noise -> {
                 noiseFormat = event.format
                 _state.update { it.copy(noise = event.control) }
+                if (SystemClock.elapsedRealtime() < announceUntil) {
+                    announceUntil = 0
+                    if (GestureSettings.config.value.announce) Announcer.say(spoken(event.control.mode))
+                }
             }
             is Event.Touch -> _state.update { it.copy(touch = event.modes) }
             is Event.Key -> onGesture(event.side, event.gesture)
@@ -242,9 +250,17 @@ object BudsSession {
         send(Requests.setNoiseControl(control, format))
     }
 
+    /** Used by gestures: switches mode and announces the result once the earbuds confirm it. */
     fun changeNoise(next: (NoiseMode) -> NoiseMode) {
         val current = _state.value.noise ?: return
+        announceUntil = SystemClock.elapsedRealtime() + 2_000
         setNoise(current.copy(mode = next(current.mode)))
+    }
+
+    private fun spoken(mode: NoiseMode) = when (mode) {
+        NoiseMode.NOISE_CANCELLING -> "Noise cancelling"
+        NoiseMode.AMBIENT -> "Ambient sound"
+        NoiseMode.OFF -> "Noise control off"
     }
 
     fun setTouch(left: TouchFunction, right: TouchFunction) {

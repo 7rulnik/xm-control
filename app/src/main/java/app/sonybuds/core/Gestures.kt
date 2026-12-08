@@ -31,6 +31,8 @@ private val DEFAULTS = mapOf(
 
 data class GestureConfig(
     val background: Boolean = false,
+    /** Speak the new mode when a gesture changes noise control. */
+    val announce: Boolean = true,
     val actions: Map<Pair<Side, Gesture>, GestureAction> = emptyMap(),
 ) {
     fun action(side: Side, gesture: Gesture): GestureAction =
@@ -52,12 +54,22 @@ object GestureSettings {
                 GestureAction.entries.firstOrNull { it.name == stored }?.let { put(side to gesture, it) }
             }
         }
-        _config.value = GestureConfig(prefs.getBoolean("background", false), actions)
+        _config.value = GestureConfig(
+            background = prefs.getBoolean("background", false),
+            announce = prefs.getBoolean("announce", true),
+            actions = actions,
+        )
     }
 
     fun setBackground(enabled: Boolean) {
         prefs.edit().putBoolean("background", enabled).apply()
         _config.value = _config.value.copy(background = enabled)
+    }
+
+    fun setAnnounce(enabled: Boolean) {
+        prefs.edit().putBoolean("announce", enabled).apply()
+        _config.value = _config.value.copy(announce = enabled)
+        if (enabled) Announcer.warmUp()
     }
 
     fun setAction(side: Side, gesture: Gesture, action: GestureAction) {
