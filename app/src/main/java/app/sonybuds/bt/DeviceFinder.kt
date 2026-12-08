@@ -26,6 +26,12 @@ object DeviceFinder {
         return candidates.firstOrNull { it in connected } ?: candidates.first()
     }
 
+    /** Devices connected to this phone for media or calls. */
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun connectedAudioDevices(context: Context, adapter: BluetoothAdapter): Set<BluetoothDevice> =
+        connectedDevices(context, adapter, BluetoothProfile.A2DP) +
+            connectedDevices(context, adapter, BluetoothProfile.HEADSET)
+
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     private fun BluetoothDevice.isSony(): Boolean {
         if (type == BluetoothDevice.DEVICE_TYPE_LE) return false // LE Audio twins of the same buds
@@ -34,7 +40,7 @@ object DeviceFinder {
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    private suspend fun connectedAudioDevices(context: Context, adapter: BluetoothAdapter): Set<BluetoothDevice> =
+    private suspend fun connectedDevices(context: Context, adapter: BluetoothAdapter, profile: Int): Set<BluetoothDevice> =
         withTimeoutOrNull(2000) {
             suspendCancellableCoroutine { cont ->
                 val listener = object : BluetoothProfile.ServiceListener {
@@ -47,7 +53,7 @@ object DeviceFinder {
 
                     override fun onServiceDisconnected(profile: Int) = Unit
                 }
-                if (!adapter.getProfileProxy(context, listener, BluetoothProfile.A2DP)) {
+                if (!adapter.getProfileProxy(context, listener, profile)) {
                     cont.resume(emptySet())
                 }
             }

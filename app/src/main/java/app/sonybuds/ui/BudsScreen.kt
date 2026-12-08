@@ -11,10 +11,14 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -24,23 +28,34 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.sonybuds.core.Battery
+import app.sonybuds.core.BudsState
+import app.sonybuds.core.GestureAction
+import app.sonybuds.core.GestureConfig
+import app.sonybuds.core.Status
+import app.sonybuds.protocol.Gesture
 import app.sonybuds.protocol.NoiseControl
 import app.sonybuds.protocol.NoiseMode
+import app.sonybuds.protocol.Side
 import app.sonybuds.protocol.TouchFunction
 import app.sonybuds.protocol.TouchModes
 
 @Composable
 fun BudsScreen(
-    state: UiState,
+    state: BudsState,
+    gestures: GestureConfig,
     onRetry: () -> Unit,
     onRequestPermission: () -> Unit,
     onNoise: (NoiseControl) -> Unit,
     onTouch: (TouchFunction, TouchFunction) -> Unit,
+    onBackground: (Boolean) -> Unit,
+    onGestureAction: (Side, Gesture, GestureAction) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -55,6 +70,7 @@ fun BudsScreen(
             state.noise?.let { NoiseCard(it, onNoise) }
             state.touch?.let { TouchCard(it, state.touchBusy, onTouch) }
         }
+        GesturesCard(state, gestures, onBackground, onGestureAction)
         state.message?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
@@ -62,7 +78,7 @@ fun BudsScreen(
 }
 
 @Composable
-private fun Header(state: UiState, onRetry: () -> Unit, onRequestPermission: () -> Unit) {
+private fun Header(state: BudsState, onRetry: () -> Unit, onRequestPermission: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(state.deviceName ?: "Earbuds", style = MaterialTheme.typography.headlineSmall)
         when (val s = state.status) {
@@ -78,6 +94,7 @@ private fun Header(state: UiState, onRetry: () -> Unit, onRequestPermission: () 
             }
             Status.BluetoothOff -> RetryText("Bluetooth is off.", onRetry)
             Status.NoDevice -> RetryText("No paired Sony earbuds found.", onRetry)
+            Status.NotConnected -> RetryText("The earbuds aren't connected to this phone.", onRetry)
             is Status.Failed -> RetryText(
                 "Couldn't connect: ${s.reason}\nIf Sound Connect or Gadgetbridge is connected to the earbuds, close it.",
                 onRetry,
@@ -93,7 +110,7 @@ private fun RetryText(text: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun BatteryRow(state: UiState) {
+private fun BatteryRow(state: BudsState) {
     fun label(name: String, b: Battery?) = b?.let { "$name ${it.level}%${if (it.charging) " ⚡" else ""}" }
     val parts = listOfNotNull(label("L", state.left), label("R", state.right), label("Case", state.case))
     Text(
@@ -146,8 +163,7 @@ private fun NoiseCard(noise: NoiseControl, onNoise: (NoiseControl) -> Unit) {
 private val touchOptions = listOf(
     TouchFunction.NOISE_CONTROL to "Noise",
     TouchFunction.PLAYBACK to "Playback",
-    TouchFunction.VOLUME to "Volume",
-    TouchFunction.NONE to "None",
+    TouchFunction.NONE to "None (custom)",
 )
 
 @Composable
@@ -190,6 +206,84 @@ private fun TouchRow(
                     shape = SegmentedButtonDefaults.itemShape(i, touchOptions.size),
                     icon = {},
                 ) { Text(label, maxLines = 1) }
+            }
+        }
+    }
+}
+
+private val gestureNames = listOf(
+    Gesture.TAP to "Tap",
+    Gesture.DOUBLE_TAP to "Double tap",
+    Gesture.TRIPLE_TAP to "Triple tap",
+)
+
+@Composable
+private fun GesturesCard(
+    state: BudsState,
+    config: GestureConfig,
+    onBackground: (Boolean) -> Unit,
+    onAction: (Side, Gesture, GestureAction) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Custom gestures", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "An earbud set to None (custom) runs these actions instead. " +
+                    "Sony requires Playback on the other one.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Work in background", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Keeps a connection with a notification. Off: only while this screen is open.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(checked = config.background, onCheckedChange = onBackground)
+            }
+
+            val touch = state.touch
+            val customSides = listOfNotNull(
+                Side.LEFT.takeIf { touch?.left == TouchFunction.NONE },
+                Side.RIGHT.takeIf { touch?.right == TouchFunction.NONE },
+            )
+            if (touch != null && customSides.isEmpty()) {
+                Text(
+                    "Set one earbud to None (custom) above to use these.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            for (side in customSides) {
+                Text(if (side == Side.LEFT) "Left earbud" else "Right earbud", style = MaterialTheme.typography.labelLarge)
+                for ((gesture, name) in gestureNames) {
+                    ActionPicker(name, config.action(side, gesture)) { onAction(side, gesture, it) }
+                }
+            }
+            state.lastGesture?.let {
+                Text("Last: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionPicker(label: String, current: GestureAction, onSelect: (GestureAction) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Box {
+            OutlinedButton(onClick = { open = true }) { Text(current.label, maxLines = 1) }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                for (action in GestureAction.entries) {
+                    DropdownMenuItem(
+                        text = { Text(action.label) },
+                        onClick = {
+                            open = false
+                            onSelect(action)
+                        },
+                    )
+                }
             }
         }
     }

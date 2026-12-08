@@ -108,4 +108,16 @@ class ProtocolTest {
         val event = Parser.parse(Message(MessageType.COMMAND_2, 1, hex("390202")))
         assertTrue(event is Event.Other)
     }
+
+    @Test
+    fun parsesGestureEventsFromXm5() {
+        // Taps on the right earbud while it was set to None (fw 6.1.0).
+        fun parse(h: String) = Parser.parse(Message(MessageType.COMMAND_1, 0, hex(h)))
+        assertEquals(Event.Key(Side.RIGHT, Gesture.TAP), parse("c901076b6579525461700000"))
+        assertEquals(Event.Key(Side.RIGHT, Gesture.DOUBLE_TAP), parse("c9010d6b657952446f75626c655461700000"))
+        assertEquals(Event.Key(Side.RIGHT, Gesture.TRIPLE_TAP), parse("c9010d6b657952547269706c655461700000"))
+        assertEquals(Event.Key(Side.LEFT, Gesture.TAP), parse("c901076b65794c5461700000"))
+        // Operation reports ("opPlay") are separate messages and not gestures.
+        assertTrue(parse("c90100066f70506c617900") is Event.Other)
+    }
 }

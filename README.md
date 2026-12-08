@@ -4,7 +4,10 @@ Small Android app to control Sony WF-1000XM5 earbuds (Sony's serial protocol ove
 service UUID `956c7b26-d49a-4ba8-b03f-b17d393cb6e2`). Connects only while the app is on screen.
 
 Features: battery (L/R/case), noise cancelling / ambient / off (+ ambient level, focus on voice),
-touch sensor function per earbud.
+touch sensor function per earbud, and **custom gestures**: an earbud set to None still reports
+tap / double tap / triple tap, and the app maps those to its own actions (volume, media keys,
+noise-control toggles). With "Work in background" on, a connectedDevice foreground service keeps
+the link and reconnects when the earbuds come back (also after reboot / app update).
 
 ## Build & install
 
@@ -27,6 +30,11 @@ adb logcat -s SonyBuds   # every frame in/out
   `6x 17 01 on ambient focus level`, 7 bytes, no wind byte.
 - Touch functions: get `f6 03`, set `f8 03 02 L R`, notify `f9 03 02 L R`.
   Codes: noise control `35`, playback `20`, volume `10`, none `ff`. Rejected sets are answered with
-  the unchanged values. Seen: `ff 20` accepted; `35 ff` and `ff ff` rejected.
+  the unchanged values. Rule seen on fw 6.1.0: Playback (`20`) must be on at least one side, and
+  Volume (`10`) is never accepted.
+- Touch events: `c9 01` + length-prefixed strings `[key, op, …]`, e.g. `keyRTap`, `keyRDoubleTap`,
+  `keyRTripleTap` (also on a sensor set to None; touch-and-hold is not reported there). Firmware
+  actions come as separate `c9` messages with an op (`opPlay`, `opPause`, `opNC`, `opASM`).
+- Other unsolicited: `a5 01 00 01|02 00` playback playing/paused, `a9 20 vv` volume.
 
 Protocol knowledge comes from reading Gadgetbridge (AGPL) as reference; no code is copied.

@@ -98,12 +98,26 @@ object Requests {
     )
 }
 
+enum class Side { LEFT, RIGHT }
+
+enum class Gesture(val wireName: String) {
+    TAP("Tap"),
+    DOUBLE_TAP("DoubleTap"),
+    TRIPLE_TAP("TripleTap"),
+}
+
 sealed interface Event {
     data object InitReply : Event
     data class BudsBattery(val left: Int, val leftCharging: Boolean, val right: Int, val rightCharging: Boolean) : Event
     data class CaseBattery(val level: Int, val charging: Boolean) : Event
     data class Noise(val control: NoiseControl, val format: NoiseFormat) : Event
     data class Touch(val modes: TouchModes) : Event
+
+    /**
+     * A touch on an earbud, e.g. "keyRDoubleTap". Reported for every touch, including on a sensor
+     * set to [TouchFunction.NONE] (touch-and-hold is not reported there).
+     */
+    data class Key(val side: Side, val gesture: Gesture) : Event
     class Other(val message: Message) : Event {
         override fun toString(): String = "Other($message)"
     }
@@ -118,6 +132,7 @@ object Parser {
             0x23, 0x25 -> parseBattery(p)
             0x67, 0x69 -> parseNoise(p)
             0xf7, 0xf9 -> parseTouch(p)
+            0xc9 -> parseLogEvent(p)
             else -> null
         } ?: Event.Other(message)
     }
@@ -142,6 +157,25 @@ object Parser {
         val focus = p[p.size - 2].u() == 0x01
         val level = p[p.size - 1].u()
         return Event.Noise(NoiseControl(mode, focus, level), NoiseFormat(p[1].u(), withWind))
+    }
+
+    private val KEY_NAME = Regex("""^key([LR])(\w+)$""")
+
+    /** c9 01 followed by length-prefixed strings: [key name, operation, …]. */
+    private fun parseLogEvent(p: ByteArray): Event? {
+        if (p.size < 3 || p[1].u() != 0x01) return null
+        val fields = mutableListOf<String>()
+        var i = 2
+        while (i < p.size) {
+            val n = p[i].u()
+            if (i + 1 + n > p.size) break
+            fields += String(p, i + 1, n, Charsets.US_ASCII)
+            i += 1 + n
+        }
+        val match = KEY_NAME.find(fields.firstOrNull().orEmpty()) ?: return null
+        val side = if (match.groupValues[1] == "L") Side.LEFT else Side.RIGHT
+        val gesture = Gesture.entries.firstOrNull { it.wireName == match.groupValues[2] } ?: return null
+        return Event.Key(side, gesture)
     }
 
     private fun parseTouch(p: ByteArray): Event? {
