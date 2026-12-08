@@ -1,0 +1,151 @@
+package app.sonybuds.protocol
+
+import java.util.UUID
+
+/** RFCOMM service of the Sony control protocol. V2 is used by WF-1000XM4/XM5, WH-1000XM5, LinkBuds. */
+object SonyService {
+    val UUID_V2: UUID = UUID.fromString("956c7b26-d49a-4ba8-b03f-b17d393cb6e2")
+    val UUID_V1: UUID = UUID.fromString("96cc203e-5068-46ad-9b5d-b6af3f9bb7c6")
+}
+
+class Request(val type: MessageType, val payload: ByteArray, val label: String) {
+    override fun toString(): String = "$label ${payload.toHex()}"
+}
+
+enum class NoiseMode { NOISE_CANCELLING, AMBIENT, OFF }
+
+data class NoiseControl(
+    val mode: NoiseMode,
+    val focusOnVoice: Boolean,
+    /** Ambient sound level, 0..20. */
+    val ambientLevel: Int,
+)
+
+/**
+ * Models differ in which variant of the noise-control command they answer (0x15 or 0x17) and
+ * whether the payload carries an extra wind-noise byte. Learned from the earbuds' reply.
+ */
+data class NoiseFormat(val kind: Int, val windByte: Boolean) {
+    companion object {
+        val CANDIDATES = listOf(NoiseFormat(0x15, false), NoiseFormat(0x17, false))
+    }
+}
+
+/** What a touch sensor does. Codes are as WF-1000XM5 reports them. */
+enum class TouchFunction(val code: Int) {
+    NOISE_CONTROL(0x35),
+    PLAYBACK(0x20),
+    VOLUME(0x10),
+    NONE(0xff);
+
+    companion object {
+        fun from(code: Int): TouchFunction? = when (code) {
+            0x35, 0x00 -> NOISE_CONTROL // older models use 0x00
+            0x20 -> PLAYBACK
+            0x10 -> VOLUME
+            0xff -> NONE
+            else -> null
+        }
+    }
+}
+
+/** Raw codes are kept so an unknown function can still be shown. */
+data class TouchModes(val leftCode: Int, val rightCode: Int) {
+    val left: TouchFunction? get() = TouchFunction.from(leftCode)
+    val right: TouchFunction? get() = TouchFunction.from(rightCode)
+}
+
+object Requests {
+    private const val BATTERY_GET = 0x22
+    private const val BATTERY_BUDS = 0x09
+    private const val BATTERY_CASE = 0x0a
+    private const val NOISE_GET = 0x66
+    private const val NOISE_SET = 0x68
+    private const val SETTING_GET = 0xf6
+    private const val SETTING_SET = 0xf8
+    private const val SETTING_TOUCH = 0x03
+
+    fun init() = Request(MessageType.COMMAND_1, bytes(0x00, 0x00), "init")
+
+    fun budsBattery() = Request(MessageType.COMMAND_1, bytes(BATTERY_GET, BATTERY_BUDS), "battery buds")
+
+    fun caseBattery() = Request(MessageType.COMMAND_1, bytes(BATTERY_GET, BATTERY_CASE), "battery case")
+
+    fun getNoiseControl(kind: Int) =
+        Request(MessageType.COMMAND_1, bytes(NOISE_GET, kind), "get noise %02x".format(kind))
+
+    fun setNoiseControl(nc: NoiseControl, format: NoiseFormat) = Request(
+        MessageType.COMMAND_1,
+        listOfNotNull(
+            NOISE_SET,
+            format.kind,
+            0x01,
+            if (nc.mode == NoiseMode.OFF) 0x00 else 0x01,
+            if (nc.mode == NoiseMode.AMBIENT) 0x01 else 0x00,
+            0x02.takeIf { format.windByte },
+            if (nc.focusOnVoice) 0x01 else 0x00,
+            nc.ambientLevel.coerceIn(0, 20),
+        ).let { bytes(*it.toIntArray()) },
+        "set noise",
+    )
+
+    fun getTouchModes() = Request(MessageType.COMMAND_1, bytes(SETTING_GET, SETTING_TOUCH), "get touch")
+
+    fun setTouchModes(left: TouchFunction, right: TouchFunction) = Request(
+        MessageType.COMMAND_1,
+        bytes(SETTING_SET, SETTING_TOUCH, 0x02, left.code, right.code),
+        "set touch",
+    )
+}
+
+sealed interface Event {
+    data object InitReply : Event
+    data class BudsBattery(val left: Int, val leftCharging: Boolean, val right: Int, val rightCharging: Boolean) : Event
+    data class CaseBattery(val level: Int, val charging: Boolean) : Event
+    data class Noise(val control: NoiseControl, val format: NoiseFormat) : Event
+    data class Touch(val modes: TouchModes) : Event
+    class Other(val message: Message) : Event {
+        override fun toString(): String = "Other($message)"
+    }
+}
+
+object Parser {
+    fun parse(message: Message): Event {
+        val p = message.payload
+        if (message.type != MessageType.COMMAND_1 || p.isEmpty()) return Event.Other(message)
+        return when (p[0].u()) {
+            0x01 -> Event.InitReply
+            0x23, 0x25 -> parseBattery(p)
+            0x67, 0x69 -> parseNoise(p)
+            0xf7, 0xf9 -> parseTouch(p)
+            else -> null
+        } ?: Event.Other(message)
+    }
+
+    private fun parseBattery(p: ByteArray): Event? = when {
+        p.size >= 6 && (p[1].u() == 0x09 || p[1].u() == 0x01) ->
+            Event.BudsBattery(p[2].u(), p[3].u() == 1, p[4].u(), p[5].u() == 1)
+        p.size >= 4 && p[1].u() == 0x0a -> Event.CaseBattery(p[2].u(), p[3].u() == 1)
+        else -> null
+    }
+
+    private fun parseNoise(p: ByteArray): Event? {
+        if (p.size !in 6..8 || p[1].u() !in setOf(0x15, 0x17)) return null
+        val withWind = p[1].u() == 0x17 && p.size > 7
+        val mode = when {
+            p[3].u() == 0x00 -> NoiseMode.OFF
+            withWind && p[5].u() != 0x02 -> return null // wind noise reduction: not modelled
+            p[4].u() == 0x00 -> NoiseMode.NOISE_CANCELLING
+            p[4].u() == 0x01 -> NoiseMode.AMBIENT
+            else -> return null
+        }
+        val focus = p[p.size - 2].u() == 0x01
+        val level = p[p.size - 1].u()
+        return Event.Noise(NoiseControl(mode, focus, level), NoiseFormat(p[1].u(), withWind))
+    }
+
+    private fun parseTouch(p: ByteArray): Event? {
+        if (p.size != 5 || p[1].u() != 0x03) return null
+        return Event.Touch(TouchModes(p[3].u(), p[4].u()))
+    }
+}

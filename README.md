@@ -1,0 +1,32 @@
+# Buds
+
+Small Android app to control Sony WF-1000XM5 earbuds (Sony's serial protocol over Bluetooth RFCOMM,
+service UUID `956c7b26-d49a-4ba8-b03f-b17d393cb6e2`). Connects only while the app is on screen.
+
+Features: battery (L/R/case), noise cancelling / ambient / off (+ ambient level, focus on voice),
+touch sensor function per earbud.
+
+## Build & install
+
+```sh
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew testDebugUnitTest assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+adb logcat -s SonyBuds   # every frame in/out
+```
+
+## Protocol notes (WF-1000XM5, fw 6.1.0)
+
+- Frame `3e | type seq len[4] payload checksum | 3c`, bytes 3c/3d/3e escaped as `3d, b & ef`.
+- Stop-and-wait in both directions: ACK every COMMAND_1/COMMAND_2 with `seq = 1 - seq`. Right after
+  connecting the earbuds send an unsolicited COMMAND_2 `39…` (connected devices); until it is ACKed
+  they send nothing else (this is what stalls Gadgetbridge).
+- Init `00 00` → reply `01 00 03 00 30 18 00 00`.
+- Battery `22 09` (buds) / `22 0a` (case) → `23 09 L chg R chg …` / `23 0a lvl chg`.
+- Noise control: this firmware answers only `66 17` (not `66 15`); reply/set layout
+  `6x 17 01 on ambient focus level`, 7 bytes, no wind byte.
+- Touch functions: get `f6 03`, set `f8 03 02 L R`, notify `f9 03 02 L R`.
+  Codes: noise control `35`, playback `20`, volume `10`, none `ff`. Rejected sets are answered with
+  the unchanged values. Seen: `ff 20` accepted; `35 ff` and `ff ff` rejected.
+
+Protocol knowledge comes from reading Gadgetbridge (AGPL) as reference; no code is copied.

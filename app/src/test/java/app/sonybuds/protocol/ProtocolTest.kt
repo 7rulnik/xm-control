@@ -1,0 +1,111 @@
+package app.sonybuds.protocol
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProtocolTest {
+    private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+    @Test
+    fun encodesAck() {
+        // type=01 seq=01 len=0, checksum = 01+01 = 02
+        assertEquals("3e010100000000023c", Frame.encode(Message(MessageType.ACK, 1, ByteArray(0))).toHex())
+    }
+
+    @Test
+    fun encodesInit() {
+        // type=0c seq=00 len=2 payload=0000, checksum = 0c+02 = 0e
+        assertEquals("3e0c0000000002" + "0000" + "0e3c", Frame.encode(Message(MessageType.COMMAND_1, 0, bytes(0, 0))).toHex())
+    }
+
+    @Test
+    fun escapesReservedBytesAndRoundTrips() {
+        val payload = bytes(0x3c, 0x3d, 0x3e, 0x00, 0xff)
+        val frame = Frame.encode(Message(MessageType.COMMAND_2, 1, payload))
+        // Only the outer header/trailer may appear raw.
+        val inner = frame.copyOfRange(1, frame.size - 1)
+        assertTrue(inner.none { it.u() == Frame.HEADER || it.u() == Frame.TRAILER })
+        val decoded = Frame.decode(frame)
+        assertNotNull(decoded)
+        assertEquals(MessageType.COMMAND_2, decoded!!.type)
+        assertEquals(1, decoded.seq)
+        assertArrayEquals(payload, decoded.payload)
+    }
+
+    @Test
+    fun rejectsBadChecksum() {
+        val frame = Frame.encode(Message(MessageType.COMMAND_1, 0, bytes(0x22, 0x09)))
+        frame[frame.size - 2] = (frame[frame.size - 2] + 1).toByte()
+        assertNull(Frame.decode(frame))
+    }
+
+    @Test
+    fun readerSplitsStreamAcrossChunks() {
+        val a = Frame.encode(Message(MessageType.COMMAND_1, 0, bytes(0xf9, 0x03, 0x02, 0x35, 0x20)))
+        val b = Frame.encode(Message(MessageType.ACK, 1, ByteArray(0)))
+        val stream = byteArrayOf(0x00) + a + b
+        val reader = FrameReader()
+        val first = reader.feed(stream.copyOfRange(0, 5))
+        val rest = reader.feed(stream.copyOfRange(5, stream.size))
+        assertEquals(0, first.size)
+        assertEquals(2, rest.size)
+        assertArrayEquals(a, rest[0])
+        assertArrayEquals(b, rest[1])
+    }
+
+    @Test
+    fun parsesTouchNotifyFromXm5() {
+        // Seen from WF-1000XM5 fw 6.1.0: left = ambient/NC control, right = playback.
+        val event = Parser.parse(Message(MessageType.COMMAND_1, 0, hex("f903023520")))
+        assertEquals(Event.Touch(TouchModes(0x35, 0x20)), event)
+        val modes = (event as Event.Touch).modes
+        assertEquals(TouchFunction.NOISE_CONTROL, modes.left)
+        assertEquals(TouchFunction.PLAYBACK, modes.right)
+    }
+
+    @Test
+    fun touchSetUsesXm5Codes() {
+        val req = Requests.setTouchModes(TouchFunction.PLAYBACK, TouchFunction.NOISE_CONTROL)
+        assertEquals("f803022035", req.payload.toHex())
+    }
+
+    @Test
+    fun parsesBattery() {
+        // 23 09 | L=80 not charging | R=75 charging
+        assertEquals(
+            Event.BudsBattery(80, false, 75, true),
+            Parser.parse(Message(MessageType.COMMAND_1, 0, hex("230950004b01"))),
+        )
+        assertEquals(Event.CaseBattery(60, true), Parser.parse(Message(MessageType.COMMAND_1, 0, hex("230a3c01"))))
+    }
+
+    @Test
+    fun noiseControlRoundTrip() {
+        val nc = NoiseControl(NoiseMode.AMBIENT, focusOnVoice = true, ambientLevel = 14)
+        val f15 = NoiseFormat(0x15, false)
+        val set = Requests.setNoiseControl(nc, f15).payload
+        assertEquals("6815010101010e", set.toHex())
+        // The earbuds report the same layout with 0x67/0x69.
+        val reported = set.copyOf().also { it[0] = 0x69 }
+        assertEquals(Event.Noise(nc, f15), Parser.parse(Message(MessageType.COMMAND_1, 0, reported)))
+        assertEquals(
+            Event.Noise(NoiseControl(NoiseMode.OFF, false, 0), f15),
+            Parser.parse(Message(MessageType.COMMAND_1, 0, hex("67150100000000"))),
+        )
+        // Variant with the extra wind byte keeps it in the set command.
+        val f17w = NoiseFormat(0x17, true)
+        assertEquals("681701010102010e", Requests.setNoiseControl(nc, f17w).payload.toHex())
+        assertEquals(Event.Noise(nc, f17w), Parser.parse(Message(MessageType.COMMAND_1, 0, hex("671701010102010e"))))
+    }
+
+    @Test
+    fun unsolicitedConnectedDevicesListIsOther() {
+        // The COMMAND_2 0x39 message that stalled Gadgetbridge.
+        val event = Parser.parse(Message(MessageType.COMMAND_2, 1, hex("390202")))
+        assertTrue(event is Event.Other)
+    }
+}

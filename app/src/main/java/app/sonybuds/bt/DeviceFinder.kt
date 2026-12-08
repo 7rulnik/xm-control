@@ -1,0 +1,55 @@
+package app.sonybuds.bt
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import androidx.annotation.RequiresPermission
+import app.sonybuds.protocol.SonyService
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+
+private val SONY_NAME = Regex("""^(WF-|WH-|LinkBuds|ULT WEAR|INZONE)""")
+
+/**
+ * Picks the Sony earbuds to talk to: a paired device that exposes the Sony control service (or
+ * has a Sony name), preferring one that is connected for audio right now.
+ */
+object DeviceFinder {
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun find(context: Context, adapter: BluetoothAdapter): BluetoothDevice? {
+        val candidates = adapter.bondedDevices.filter { it.isSony() }
+        if (candidates.size <= 1) return candidates.firstOrNull()
+        val connected = connectedAudioDevices(context, adapter)
+        return candidates.firstOrNull { it in connected } ?: candidates.first()
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    private fun BluetoothDevice.isSony(): Boolean {
+        if (type == BluetoothDevice.DEVICE_TYPE_LE) return false // LE Audio twins of the same buds
+        val hasService = uuids?.any { it.uuid == SonyService.UUID_V2 || it.uuid == SonyService.UUID_V1 } == true
+        return hasService || SONY_NAME.containsMatchIn(name.orEmpty())
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    private suspend fun connectedAudioDevices(context: Context, adapter: BluetoothAdapter): Set<BluetoothDevice> =
+        withTimeoutOrNull(2000) {
+            suspendCancellableCoroutine { cont ->
+                val listener = object : BluetoothProfile.ServiceListener {
+                    @Suppress("MissingPermission")
+                    override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                        val devices = proxy.connectedDevices.toSet()
+                        adapter.closeProfileProxy(profile, proxy)
+                        if (cont.isActive) cont.resume(devices)
+                    }
+
+                    override fun onServiceDisconnected(profile: Int) = Unit
+                }
+                if (!adapter.getProfileProxy(context, listener, BluetoothProfile.A2DP)) {
+                    cont.resume(emptySet())
+                }
+            }
+        } ?: emptySet()
+}
