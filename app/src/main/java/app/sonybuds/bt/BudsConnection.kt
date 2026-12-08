@@ -60,8 +60,15 @@ class BudsConnection(private val device: BluetoothDevice, private val scope: Cor
     val closed: CompletableDeferred<Throwable?> get() = _closed
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    /** True when the device only offers the old protocol (WH-1000XM3 and earlier). */
+    var oldProtocol = false
+        private set
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun open() = withContext(Dispatchers.IO) {
-        val s = device.createRfcommSocketToServiceRecord(SonyService.UUID_V2)
+        val uuids = device.uuids?.map { it.uuid }.orEmpty()
+        oldProtocol = SonyService.UUID_V2 !in uuids && SonyService.UUID_V1 in uuids
+        val s = device.createRfcommSocketToServiceRecord(if (oldProtocol) SonyService.UUID_V1 else SonyService.UUID_V2)
         s.connect()
         socket = s
         readerJob = scope.launch(Dispatchers.IO) { readLoop(s) }

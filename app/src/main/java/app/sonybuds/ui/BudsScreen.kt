@@ -177,7 +177,7 @@ private fun EqualizerCard(state: BudsState, onPreset: (Int) -> Unit, onBands: (L
                     )
                 }
             }
-            if (eq.preset != EqPresets.MANUAL) {
+            if (eq.preset != caps.manualCode) {
                 Text("Moving a band switches to Manual.", style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -186,6 +186,8 @@ private fun EqualizerCard(state: BudsState, onPreset: (Int) -> Unit, onBands: (L
 
 private fun bandLabel(hz: Int?): String = when {
     hz == null -> ""
+    hz == 0 -> "Bass" // Clear Bass on the old protocol
+    hz % 1000 != 0 && hz > 1000 -> "%.1fk".format(hz / 1000.0)
     hz >= 1000 -> "${hz / 1000}k"
     else -> "$hz"
 }

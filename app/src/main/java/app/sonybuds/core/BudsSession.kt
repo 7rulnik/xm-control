@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import app.sonybuds.bt.BudsConnection
 import app.sonybuds.bt.DeviceFinder
+import app.sonybuds.protocol.EqCapability
 import app.sonybuds.protocol.Event
 import app.sonybuds.protocol.Gesture
 import app.sonybuds.protocol.NoiseControl
@@ -107,6 +108,7 @@ object BudsSession {
     private var loopJob: Job? = null
     private var connection: BudsConnection? = null
     private var noiseFormat: NoiseFormat? = null
+    private var oldProtocol = false
     private var debugRelease: Job? = null
     /** A gesture changed noise control; announce the earbuds' confirmation if it comes before this. */
     private var announceUntil = 0L
@@ -232,20 +234,7 @@ object BudsSession {
             connected = true
             _state.update { it.copy(status = Status.Connected) }
             if (GestureSettings.config.value.announce) Announcer.warmUp()
-            if (_state.value.overEar) {
-                conn.send(Requests.singleBattery())
-                conn.send(Requests.getPanel())
-            } else {
-                conn.send(Requests.budsBattery())
-                conn.send(Requests.caseBattery())
-                conn.send(Requests.getTouchModes())
-            }
-            conn.send(Requests.getVoiceAssistant())
-            conn.send(Requests.getVoiceGuidance())
-            conn.send(Requests.getPromptVolume())
-            probeNoiseControl(conn)
-            probeEqualizer(conn)
-            applyLock(conn, announce = false)
+            if (conn.oldProtocol) startOldProtocol(conn) else startNewProtocol(conn)
 
             val error = conn.closed.await()
             if (error != null) {
@@ -275,6 +264,37 @@ object BudsSession {
             got != null
         }
         if (!answered) Log.w(TAG, "earbuds answered no noise-control variant")
+    }
+
+    /** Old protocol (WH-1000XM3): only what is known to be safe; the rest is explored first. */
+    private suspend fun startOldProtocol(conn: BudsConnection) {
+        oldProtocol = true
+        conn.send(Requests.batteryV1(0x00))
+        noiseFormat = NoiseFormat.V1
+        conn.send(Requests.getNoiseControl(0x02))
+        // No capability query on the old protocol: Clear Bass + 5 bands is fixed.
+        _state.update { it.copy(eqCaps = EqCapability.V1, eqHz = EqCapability.V1_HZ) }
+        conn.send(Requests.getEq(0x01))
+        conn.send(Requests.getPanel(old = true))
+        applyLock(conn, announce = false)
+    }
+
+    private suspend fun startNewProtocol(conn: BudsConnection) {
+        oldProtocol = false
+        if (_state.value.overEar) {
+            conn.send(Requests.singleBattery())
+            conn.send(Requests.getPanel())
+        } else {
+            conn.send(Requests.budsBattery())
+            conn.send(Requests.caseBattery())
+            conn.send(Requests.getTouchModes())
+        }
+        conn.send(Requests.getVoiceAssistant())
+        conn.send(Requests.getVoiceGuidance())
+        conn.send(Requests.getPromptVolume())
+        probeNoiseControl(conn)
+        probeEqualizer(conn)
+        applyLock(conn, announce = false)
     }
 
     /** Asks which equalizer the device has (type 04 on the XM6, 00 on older models), then its state. */
@@ -477,8 +497,8 @@ object BudsSession {
     fun setEqBands(values: List<Int>) {
         val caps = _state.value.eqCaps ?: return
         val clamped = values.map { it.coerceIn(0, caps.steps - 1) }
-        _state.update { it.copy(eq = app.sonybuds.protocol.EqState(caps.type, app.sonybuds.protocol.EqPresets.MANUAL, clamped)) }
-        send(Requests.setEqBands(caps.type, clamped))
+        _state.update { it.copy(eq = app.sonybuds.protocol.EqState(caps.type, caps.manualCode, clamped)) }
+        send(Requests.setEqBands(caps.type, clamped, caps.manualCode))
     }
 
     fun setVoiceGuidance(enabled: Boolean) {
@@ -489,6 +509,21 @@ object BudsSession {
     fun setPromptVolume(volume: Int) {
         _state.update { it.copy(promptVolume = volume) }
         send(Requests.setPromptVolume(volume))
+    }
+
+    /** Debug: pick a paired Sony device by address or by part of its name. */
+    @SuppressLint("MissingPermission")
+    fun selectDeviceByAddressOrName(query: String) {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        val match = DeviceFinder.candidates(adapter).firstOrNull {
+            it.address.equals(query, ignoreCase = true) ||
+                (it.alias ?: it.name).orEmpty().contains(query, ignoreCase = true)
+        }
+        if (match == null) {
+            Log.w(TAG, "debug: no paired Sony device matches '$query'")
+            return
+        }
+        selectDevice(match.address)
     }
 
     /** Switch to another paired Sony device; the session reconnects to it. */
@@ -516,7 +551,7 @@ object BudsSession {
         val echo = async(start = CoroutineStart.UNDISPATCHED) {
             conn.events.first { it is Event.PanelState } as Event.PanelState
         }
-        conn.send(Requests.setPanel(enabled))
+        conn.send(Requests.setPanel(enabled, old = oldProtocol))
         val reported = withTimeoutOrNull(2000) { echo.await() }
         echo.cancel()
         reported?.enabled == enabled

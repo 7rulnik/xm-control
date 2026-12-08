@@ -199,4 +199,38 @@ class ProtocolTest {
         assertEquals("5804a00a07060606060606060606", Requests.setEqBands(0x04, listOf(7) + List(9) { 6 }).payload.toHex())
         assertEquals(6, EqCapability(0x04, 10, 13, emptyList()).flat)
     }
+
+    @Test
+    fun oldProtocolBatteryAndNoise() {
+        fun parse(h: String) = Parser.parse(Message(MessageType.COMMAND_1, 0, hex(h)))
+        assertEquals(Event.SingleBattery(70, false), parse("11004600"))
+        // 67 02 on wind mode 01 focus level (Gadgetbridge layout for WH-1000XM3)
+        assertEquals(Event.Noise(NoiseControl(NoiseMode.NOISE_CANCELLING, false, 0), NoiseFormat.V1), parse("6702010001010000"))
+        assertEquals(Event.Noise(NoiseControl(NoiseMode.AMBIENT, true, 15), NoiseFormat.V1), parse("670201000001010f"))
+        assertEquals(Event.Noise(NoiseControl(NoiseMode.OFF, false, 15), NoiseFormat.V1), parse("670200000001000f"))
+        assertEquals(
+            "680211000001010f",
+            Requests.setNoiseControl(NoiseControl(NoiseMode.AMBIENT, true, 15), NoiseFormat.V1).payload.toHex(),
+        )
+        assertEquals("96cc203e-5068-46ad-b32d-e316f5e069ba", SonyService.UUID_V1.toString())
+    }
+
+    @Test
+    fun oldProtocolXm3Readings() {
+        fun parse(h: String) = Parser.parse(Message(MessageType.COMMAND_1, 0, hex(h)))
+        // WH-1000XM3, read on the device.
+        assertEquals(Event.SingleBattery(20, false), parse("11001400"))
+        assertEquals(
+            Event.Noise(NoiseControl(NoiseMode.NOISE_CANCELLING, false, 0), NoiseFormat.V1_WIND),
+            parse("6702010202010000"),
+        )
+        assertEquals("6802110202010000", Requests.setNoiseControl(NoiseControl(NoiseMode.NOISE_CANCELLING, false, 0), NoiseFormat.V1_WIND).payload.toHex())
+        assertEquals("680211020001010f", Requests.setNoiseControl(NoiseControl(NoiseMode.AMBIENT, true, 15), NoiseFormat.V1_WIND).payload.toHex())
+        assertEquals(Event.Eq(EqState(0x01, 0x00, List(6) { 10 })), parse("570100060a0a0a0a0a0a"))
+        assertEquals(Event.PanelState(true), parse("d7d20101"))
+        assertEquals("d8d20100", Requests.setPanel(false, old = true).payload.toHex())
+        assertEquals("5801ff060b0a0a0a0a0a", Requests.setEqBands(0x01, listOf(11) + List(5) { 10 }, 0xff).payload.toHex())
+        // XM6's d2 reply (00 00) is not a panel state; its panel is d3.
+        assertTrue(parse("d7d20000") is Event.Other)
+    }
 }

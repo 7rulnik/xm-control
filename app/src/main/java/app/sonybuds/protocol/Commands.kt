@@ -2,10 +2,13 @@ package app.sonybuds.protocol
 
 import java.util.UUID
 
-/** RFCOMM service of the Sony control protocol. V2 is used by WF-1000XM4/XM5, WH-1000XM5, LinkBuds. */
+/**
+ * RFCOMM service of the Sony control protocol. V2: WF-1000XM4/XM5, WH-1000XM5/XM6, LinkBuds.
+ * V1 (older): WH-1000XM3 and earlier; same framing, different commands.
+ */
 object SonyService {
     val UUID_V2: UUID = UUID.fromString("956c7b26-d49a-4ba8-b03f-b17d393cb6e2")
-    val UUID_V1: UUID = UUID.fromString("96cc203e-5068-46ad-9b5d-b6af3f9bb7c6")
+    val UUID_V1: UUID = UUID.fromString("96cc203e-5068-46ad-b32d-e316f5e069ba")
 }
 
 class Request(val type: MessageType, val payload: ByteArray, val label: String) {
@@ -26,9 +29,14 @@ data class NoiseControl(
  * 0x15/0x17 `kind 01 on ambient [wind] focus level` (WF-1000XM5: 0x17), or the longer 0x19
  * `19 01 on ambient focus level 00 00` (WH-1000XM6). Learned from the device's reply.
  */
-data class NoiseFormat(val kind: Int, val windByte: Boolean, val long: Boolean = false) {
+data class NoiseFormat(val kind: Int, val windByte: Boolean, val long: Boolean = false, val v1: Boolean = false) {
     companion object {
         /** In asking order. Over-ear WH-1000XM6 answers 0x17 with zeros, so it asks 0x19 first. */
+        /** Old protocol (WH-1000XM3): `66 02` → `67 02 on wind mode 01 focus level`. */
+        val V1 = NoiseFormat(0x02, windByte = false, v1 = true)
+        /** Old protocol with the wind layout (wind = 02, mode 0 ambient / 1 wind / 2 NC), as the XM3 reports. */
+        val V1_WIND = NoiseFormat(0x02, windByte = true, v1 = true)
+
         fun candidates(overEar: Boolean) =
             if (overEar) listOf(NoiseFormat(0x19, false, long = true), NoiseFormat(0x17, false))
             else listOf(NoiseFormat(0x17, false), NoiseFormat(0x15, false))
@@ -39,8 +47,29 @@ data class NoiseFormat(val kind: Int, val windByte: Boolean, val long: Boolean =
  * Equalizer as the device describes it (`50 type 01` → `51 type bands steps n [code namelen name]…`).
  * WH-1000XM6: type 04, 10 bands, 13 steps (6 = flat), presets 00 30 31 32 33 20 a0 a1 a2.
  */
-data class EqCapability(val type: Int, val bands: Int, val steps: Int, val presets: List<Int>) {
+data class EqCapability(
+    val type: Int,
+    val bands: Int,
+    val steps: Int,
+    val presets: List<Int>,
+    /** Preset code for a hand-made curve: a0 on the new protocol, ff on the old one. */
+    val manualCode: Int = EqPresets.MANUAL,
+) {
     val flat: Int get() = (steps - 1) / 2
+
+    companion object {
+        /** Old protocol (WH-1000XM3): Clear Bass + 5 bands, 0..20 (10 = flat), the classic presets. */
+        val V1 = EqCapability(
+            type = 0x01,
+            bands = 6,
+            steps = 21,
+            presets = listOf(0x00, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0xa1, 0xa2),
+            manualCode = 0xff,
+        )
+
+        /** Band labels for [V1]; 0 stands for Clear Bass. */
+        val V1_HZ = listOf(0, 400, 1000, 2500, 6300, 16000)
+    }
 }
 
 /** Current equalizer: preset code and raw band values (0..steps-1). */
@@ -66,7 +95,7 @@ object EqPresets {
         0x31 -> "Treble boost"
         0x32 -> "Bass + treble"
         0x33 -> "Vocal"
-        0xa0 -> "Manual"
+        0xa0, 0xff -> "Manual"
         0xa1 -> "Custom 1"
         0xa2 -> "Custom 2"
         else -> "Preset %02X".format(code)
@@ -76,6 +105,7 @@ object EqPresets {
 /** Touch panel of over-ear models (WH-1000XM6: subtype d3, found by capturing Sony's app). */
 object Panel {
     const val SUBTYPE = 0xd3
+    const val SUBTYPE_V1 = 0xd2
 }
 
 /** What a touch sensor does. Codes are as WF-1000XM5 reports them. */
@@ -125,7 +155,33 @@ object Requests {
     fun getNoiseControl(kind: Int) =
         Request(MessageType.COMMAND_1, bytes(NOISE_GET, kind), "get noise %02x".format(kind))
 
-    fun setNoiseControl(nc: NoiseControl, format: NoiseFormat) = Request(
+    fun setNoiseControl(nc: NoiseControl, format: NoiseFormat): Request =
+        if (format.v1) setNoiseControlV1(nc, format.windByte) else setNoiseControlV2(nc, format)
+
+    /** Old protocol, as Gadgetbridge sends it, in the layout the device reported (with or without wind). */
+    private fun setNoiseControlV1(nc: NoiseControl, wind: Boolean) = Request(
+        MessageType.COMMAND_1,
+        bytes(
+            NOISE_SET,
+            0x02,
+            if (nc.mode == NoiseMode.OFF) 0x00 else 0x11,
+            if (wind) 0x02 else 0x00,
+            when {
+                nc.mode != NoiseMode.NOISE_CANCELLING -> 0x00
+                wind -> 0x02
+                else -> 0x01
+            },
+            0x01,
+            if (nc.focusOnVoice) 0x01 else 0x00,
+            if (nc.mode == NoiseMode.NOISE_CANCELLING) 0x00 else nc.ambientLevel.coerceIn(0, 20),
+        ),
+        "set noise v1",
+    )
+
+    /** Old protocol battery: `10 type` → `11 type …` (00 single, 01 left/right, 02 case). */
+    fun batteryV1(type: Int) = Request(MessageType.COMMAND_1, bytes(0x10, type), "battery v1 %02x".format(type))
+
+    private fun setNoiseControlV2(nc: NoiseControl, format: NoiseFormat) = Request(
         MessageType.COMMAND_1,
         listOfNotNull(
             NOISE_SET,
@@ -150,17 +206,23 @@ object Requests {
 
     fun setEqPreset(type: Int, preset: Int) = Request(MessageType.COMMAND_1, bytes(0x58, type, preset, 0x00), "set eq preset")
 
-    /** Manual curve: `58 type a0 count values…` (the same layout the device reports with 59). */
-    fun setEqBands(type: Int, values: List<Int>) = Request(
+    /** Manual curve: `58 type manual count values…` (the same layout the device reports with 59). */
+    fun setEqBands(type: Int, values: List<Int>, manualCode: Int = EqPresets.MANUAL) = Request(
         MessageType.COMMAND_1,
-        bytes(0x58, type, EqPresets.MANUAL, values.size, *values.toIntArray()),
+        bytes(0x58, type, manualCode, values.size, *values.toIntArray()),
         "set eq bands",
     )
 
-    fun getPanel() = Request(MessageType.COMMAND_1, bytes(0xd6, Panel.SUBTYPE), "get panel")
+    /** New protocol (WH-1000XM6): `d6 d3` / `d8 d3 00 00|01` (00 = on). Old (WH-1000XM3): `d6 d2` / `d8 d2 01 01|00` (01 = on). */
+    fun getPanel(old: Boolean = false) =
+        Request(MessageType.COMMAND_1, bytes(0xd6, if (old) Panel.SUBTYPE_V1 else Panel.SUBTYPE), "get panel")
 
-    fun setPanel(enabled: Boolean) =
-        Request(MessageType.COMMAND_1, bytes(0xd8, Panel.SUBTYPE, 0x00, if (enabled) 0x00 else 0x01), "set panel")
+    fun setPanel(enabled: Boolean, old: Boolean = false) = Request(
+        MessageType.COMMAND_1,
+        if (old) bytes(0xd8, Panel.SUBTYPE_V1, 0x01, if (enabled) 0x01 else 0x00)
+        else bytes(0xd8, Panel.SUBTYPE, 0x00, if (enabled) 0x00 else 0x01),
+        "set panel",
+    )
 
     fun getTouchModes() = Request(MessageType.COMMAND_1, bytes(SETTING_GET, SETTING_TOUCH), "get touch")
 
@@ -244,13 +306,19 @@ object Parser {
         return when (p[0].u()) {
             0x01 -> Event.InitReply
             0x23, 0x25 -> parseBattery(p)
+            0x11, 0x13 -> parseBatteryV1(p)
             0x67, 0x69 -> parseNoise(p)
             0xf7, 0xf9 -> parseTouch(p)
             0xc9 -> parseLogEvent(p)
             0x51 -> parseEqCapability(p)
             0x57, 0x59 -> parseEq(p)
             0x5b -> parseEqFrequencies(p)
-            0xd7, 0xd9 -> if (p.size == 4 && p[1].u() == Panel.SUBTYPE) Event.PanelState(p[3].u() == 0x00) else null
+            0xd7, 0xd9 -> when {
+                p.size != 4 -> null
+                p[1].u() == Panel.SUBTYPE && p[2].u() == 0x00 -> Event.PanelState(p[3].u() == 0x00)
+                p[1].u() == Panel.SUBTYPE_V1 && p[2].u() == 0x01 -> Event.PanelState(p[3].u() == 0x01) // old protocol
+                else -> null
+            }
             else -> null
         } ?: Event.Other(message)
     }
@@ -263,7 +331,25 @@ object Parser {
         else -> null
     }
 
+    private fun parseBatteryV1(p: ByteArray): Event? = when {
+        p.size >= 4 && p[1].u() == 0x00 -> Event.SingleBattery(p[2].u(), p[3].u() == 1)
+        p.size >= 6 && p[1].u() == 0x01 -> Event.BudsBattery(p[2].u(), p[3].u() == 1, p[4].u(), p[5].u() == 1)
+        p.size >= 4 && p[1].u() == 0x02 -> Event.CaseBattery(p[2].u(), p[3].u() == 1)
+        else -> null
+    }
+
     private fun parseNoise(p: ByteArray): Event? {
+        if (p.size == 8 && p[1].u() == 0x02) {
+            // Old protocol: 02 on wind mode 01 focus level
+            val mode = when {
+                p[2].u() == 0x00 -> NoiseMode.OFF
+                p[3].u() == 0x00 && p[4].u() == 0x01 -> NoiseMode.NOISE_CANCELLING
+                p[3].u() == 0x02 && p[4].u() != 0x00 -> NoiseMode.NOISE_CANCELLING // 01 = wind, shown as NC
+                else -> NoiseMode.AMBIENT
+            }
+            val format = if (p[3].u() == 0x02) NoiseFormat.V1_WIND else NoiseFormat.V1
+            return Event.Noise(NoiseControl(mode, p[6].u() == 0x01, p[7].u()), format)
+        }
         if (p.size == 9 && p[1].u() == 0x19) {
             // 19 xx on ambient focus level 00 00 (xx is 00 while Quick Attention is held)
             val mode = when {
