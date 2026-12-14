@@ -1,6 +1,6 @@
 # XM Control
 
-Unofficial Android app for Sony's 1000XM earbuds and headphones. It talks Sony's Bluetooth control
+Unofficial Android and macOS apps for Sony's 1000XM earbuds and headphones. It talks Sony's Bluetooth control
 protocol directly, so it opens instantly, needs no account, and does a few things Sony's
 Sound Connect app doesn't allow, like freeing both earbuds for your own gestures.
 
@@ -37,7 +37,7 @@ which variants it supports where it can.
   comes back, and starts after a reboot. Off by default; without it the app only connects while open.
 - **Several devices**, with a picker listing the ones connected now.
 
-## Install
+## Install on Android
 
 Requires Android 12 or later. Build and install with adb:
 
@@ -51,7 +51,30 @@ The release build is signed with the debug key; it is meant for sideloading.
 Only one app at a time can hold a device's control channel. Close Sony Sound Connect (or disable it)
 and remove the device from Gadgetbridge, or XM Control won't be able to connect.
 
-## Debugging
+## Install on macOS
+
+A menu bar app in [`macos/`](macos). Requires macOS 15 or later and Xcode (Swift 6) to build:
+
+```sh
+cd macos
+swift test             # protocol tests, the same captures as the Android ones
+./build.sh --install   # builds "XM Control.app" (ad-hoc signed) and copies it to /Applications
+```
+
+On first launch macOS asks for Bluetooth access. Custom gestures that press media keys (volume,
+play/pause, next/previous) also need Accessibility permission; Settings has a button for it.
+
+The menu bar shows the battery; the panel has noise control, the equalizer, touch functions
+and the touch lock; Settings has the gesture mapping, headphone sounds and Open at login.
+It only talks to headphones that are already connected to the Mac, so it never pulls them away
+from your phone. Differences from Android:
+
+- Always in the background (it is a menu bar app); reconnects when the headphones come back
+  or the Mac wakes.
+- The voice assistant action opens Siri; play/pause doesn't answer calls.
+- Touch lock lives in the menu bar panel (no Quick Settings tile).
+
+## Debugging on Android
 
 ```sh
 adb logcat -s XmControl   # every frame in and out, decoded
@@ -64,6 +87,22 @@ refuses factory reset (`f8 09`) and power (`24`) commands:
 adb shell am broadcast -a app.xmcontrol.RAW -n app.xmcontrol/.service.DebugReceiver --es hex f604
 # optional: --es device XM6   (switch to a paired device by name or address first)
 # COMMAND_2 messages: --es hex 2:4601
+```
+
+## Debugging on macOS
+
+```sh
+log stream --predicate 'subsystem == "app.xmcontrol"' --level debug   # every frame, decoded
+"/Applications/XM Control.app/Contents/MacOS/XMControl" --dump XM6     # connect once, print all settings
+```
+
+`--dump` only reads. Raw commands go through the running app, and only after you enable them
+(it refuses factory reset and power, as on Android):
+
+```sh
+defaults write app.xmcontrol debug -bool true   # then restart the app
+"/Applications/XM Control.app/Contents/MacOS/XMControl" --raw f604
+# --device XM6 switches device first; COMMAND_2 messages: --raw 2:4601
 ```
 
 ## Protocol notes (WF-1000XM5, fw 6.1.0)
