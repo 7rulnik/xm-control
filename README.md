@@ -39,9 +39,10 @@ which variants it supports where it can.
 
 ## Install on Android
 
-Requires Android 12 or later. Build and install with adb:
+The app is in [`android/`](android). Requires Android 12 or later. Build and install with adb:
 
 ```sh
+cd android
 ./gradlew testDebugUnitTest assembleRelease
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
