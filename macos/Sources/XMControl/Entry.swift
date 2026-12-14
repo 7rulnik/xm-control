@@ -68,6 +68,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         session.start()
     }
+
+    /// Closing the panel or Settings must not quit a menu bar app. SwiftUI would: with a `Window`
+    /// scene and a `MenuBarExtra(isInserted:)`, it answers true here.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
 }
 
 struct XMControlApp: App {
