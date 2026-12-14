@@ -71,7 +71,7 @@ It only talks to headphones that are already connected to the Mac, so it never p
 from your phone. Differences from Android:
 
 - Always in the background (it is a menu bar app); reconnects when the headphones come back
-  or the Mac wakes.
+  or the Mac wakes. The menu bar icon is shown only while headphones are connected to the Mac.
 - The voice assistant action opens Siri; play/pause doesn't answer calls.
 - Touch lock lives in the menu bar panel (no Quick Settings tile).
 

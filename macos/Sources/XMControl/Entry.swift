@@ -74,7 +74,9 @@ struct XMControlApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        MenuBarExtra {
+        // Read here, not in a Binding getter, so the scene is re-evaluated when it changes.
+        let visible = appDelegate.session.state.showsInMenuBar
+        MenuBarExtra(isInserted: .constant(visible)) {
             MenuView(session: appDelegate.session)
         } label: {
             MenuBarLabel(session: appDelegate.session)

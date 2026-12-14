@@ -57,6 +57,18 @@ struct DeviceState {
     var message: String?
     var lastGesture: String?
 
+    /// The menu bar icon is there only while headphones are connected to this Mac, or while
+    /// Bluetooth access is refused (nothing can connect until that is fixed, and the panel says how).
+    var showsInMenuBar: Bool {
+        switch status {
+        case .connecting, .connected, .needsPermission: true
+        // The device list isn't refreshed once Bluetooth is off or not yet allowed.
+        case .bluetoothOff, .askingPermission, .noDevice: false
+        // Also when the chosen device isn't connected but another one is, to switch to it.
+        case .idle, .notConnected, .failed: devices.contains(where: \.connected)
+        }
+    }
+
     /// For the menu bar: the one battery, or the lower earbud.
     var menuBarBattery: Int? {
         guard status == .connected else { return nil }
