@@ -12,6 +12,9 @@ enum Status: Equatable {
     case noDevice
     /// Paired, but not connected to this Mac right now (in the case, or only on another device).
     case notConnected
+    /// Connected to this Mac, but another device took the control connection (the headphones keep
+    /// only one). Never taken back by itself: only on Use here, or when the headphones reconnect.
+    case inUseElsewhere
     case connecting
     case connected
     case failed(String)
@@ -61,7 +64,7 @@ struct DeviceState {
     /// Bluetooth access is refused (nothing can connect until that is fixed, and the panel says how).
     var showsInMenuBar: Bool {
         switch status {
-        case .connecting, .connected, .needsPermission: true
+        case .connecting, .connected, .needsPermission, .inUseElsewhere: true
         // The device list isn't refreshed once Bluetooth is off or not yet allowed.
         case .bluetoothOff, .askingPermission, .noDevice: false
         // Also when the chosen device isn't connected but another one is, to switch to it.
@@ -107,6 +110,11 @@ final class DeviceSession {
     @ObservationIgnored private var debugObservers: [NSObjectProtocol] = []
     /// `--dump`: read only, no gestures, no lock.
     @ObservationIgnored private var dumpMode = false
+    /// Headphones another device took the control connection from; left alone until asked or until
+    /// they disconnect from this Mac.
+    @ObservationIgnored private var yielded: String?
+    /// Counts [connectHere] calls, so a request made while a lost link is being checked wins.
+    @ObservationIgnored private var connectRequests = 0
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -120,10 +128,19 @@ final class DeviceSession {
         loopTask = Task { [weak self] in await self?.loop() }
     }
 
-    /// Try to connect now: Retry, the menu opened, or Bluetooth told us something changed.
+    /// Bluetooth told us something changed: worth trying again, unless another device has the
+    /// headphones.
     func poke() {
         refreshDevices()
         wake.poke()
+    }
+
+    /// Asked for on this Mac (Retry, Use here): connect, taking the control connection back from
+    /// another device if it has it.
+    func connectHere() {
+        yielded = nil
+        connectRequests += 1
+        poke()
     }
 
     /// Devices for the picker: the ones connected to this Mac now, plus the one in use or chosen.
@@ -157,7 +174,7 @@ final class DeviceSession {
         case .connecting:
             break
         default:
-            wake.poke()
+            wake.poke() // not a takeover: Use here is
         }
     }
 
@@ -196,8 +213,14 @@ final class DeviceSession {
             return false
         }
         prepare(for: device)
+        let address = DeviceFinder.address(device)
         guard device.isConnected() else {
+            if yielded == address { yielded = nil } // the next time they connect, they're ours again
             state.status = .notConnected
+            return false
+        }
+        if yielded == address {
+            state.status = .inUseElsewhere
             return false
         }
         state.status = .connecting
@@ -217,6 +240,11 @@ final class DeviceSession {
             if case .lost(let why)? = await link.closed.wait() {
                 Log.info("link lost: \(why)")
                 state.status = .notConnected
+                if await takenByAnotherDevice(device) {
+                    Log.info("another device has the control connection: not taking it back")
+                    yielded = address
+                    state.status = .inUseElsewhere
+                }
             }
         } catch {
             if !Task.isCancelled {
@@ -228,6 +256,15 @@ final class DeviceSession {
         link.close()
         if self.link === link { self.link = nil }
         return connected
+    }
+
+    /// The headphones keep one control connection and close ours when another device opens one.
+    /// If they are still connected to this Mac a moment later, that is what happened: powering off
+    /// drops the Bluetooth link too, within a second or so.
+    private func takenByAnotherDevice(_ device: IOBluetoothDevice) async -> Bool {
+        let requests = connectRequests
+        try? await Task.sleep(for: .seconds(3))
+        return requests == connectRequests && device.isConnected()
     }
 
     private func prepare(for device: IOBluetoothDevice) {
@@ -519,7 +556,7 @@ final class DeviceSession {
         guard address != state.deviceAddress else { return }
         settings.preferredDevice = address
         link?.close()
-        poke()
+        connectHere()
     }
 
     private func setPanelAndWait(_ link: SonyLink, enabled: Bool) async throws -> Bool {

@@ -143,6 +143,8 @@ private struct StatusLine: View {
                 retry("No paired Sony headphones found.")
             case .notConnected:
                 retry("Not connected to this Mac.")
+            case .inUseElsewhere:
+                retry("Another device is using the controls.", button: "Use here")
             case .failed(let reason):
                 retry("Couldn't connect: \(reason)")
             }
@@ -151,10 +153,10 @@ private struct StatusLine: View {
         .foregroundStyle(.secondary)
     }
 
-    private func retry(_ text: String) -> some View {
+    private func retry(_ text: String, button: String = "Retry") -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(text).fixedSize(horizontal: false, vertical: true)
-            Button("Retry") { session.poke() }.controlSize(.small)
+            Button(button) { session.connectHere() }.controlSize(.small)
         }
     }
 

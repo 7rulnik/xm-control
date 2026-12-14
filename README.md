@@ -49,8 +49,11 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 The release build is signed with the debug key; it is meant for sideloading.
 
-Only one app at a time can hold a device's control channel. Close Sony Sound Connect (or disable it)
-and remove the device from Gadgetbridge, or XM Control won't be able to connect.
+Only one app at a time can hold a device's control channel, across all the phones and computers the
+headphones are connected to: the newest connection wins. Close Sony Sound Connect (or disable it)
+and remove the device from Gadgetbridge, or XM Control won't be able to connect. Between the phone
+and Mac apps, the one that lost the channel says so and leaves it alone until you press Use here,
+or the headphones reconnect.
 
 ## Install on macOS
 

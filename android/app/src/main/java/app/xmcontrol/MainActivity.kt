@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
                     MainScreen(
                         state = state,
                         gestures = gestures,
-                        onRetry = DeviceSession::poke,
+                        onRetry = DeviceSession::connectHere,
                         onRequestPermission = { bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) },
                         onNoise = DeviceSession::setNoise,
                         onTouch = DeviceSession::setTouch,

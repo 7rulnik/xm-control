@@ -119,6 +119,7 @@ private fun Header(
             Status.BluetoothOff -> RetryText("Bluetooth is off.", onRetry)
             Status.NoDevice -> RetryText("No paired Sony earbuds found.", onRetry)
             Status.NotConnected -> RetryText("The earbuds aren't connected to this phone.", onRetry)
+            Status.InUseElsewhere -> RetryText("Another device is using the controls.", onRetry, button = "Use here")
             is Status.Failed -> RetryText(
                 "Couldn't connect: ${s.reason}\nIf Sound Connect or Gadgetbridge is connected to the earbuds, close it.",
                 onRetry,
@@ -275,9 +276,9 @@ private fun DevicePicker(state: DeviceState, onSelect: (String) -> Unit) {
 }
 
 @Composable
-private fun RetryText(text: String, onRetry: () -> Unit) {
+private fun RetryText(text: String, onRetry: () -> Unit, button: String = "Retry") {
     Text(text, style = MaterialTheme.typography.bodyMedium)
-    Button(onClick = onRetry) { Text("Retry") }
+    Button(onClick = onRetry) { Text(button) }
 }
 
 @Composable

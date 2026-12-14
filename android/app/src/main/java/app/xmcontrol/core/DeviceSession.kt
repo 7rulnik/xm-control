@@ -30,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +48,11 @@ sealed interface Status {
     data object NoDevice : Status
     /** Paired, but not connected to this phone right now (in the case, or only on another device). */
     data object NotConnected : Status
+    /**
+     * Connected to this phone, but another device took the control connection (the earbuds keep
+     * only one). Never taken back by itself: only on Use here, or when the earbuds reconnect.
+     */
+    data object InUseElsewhere : Status
     data object Connecting : Status
     data object Connected : Status
     data class Failed(val reason: String) : Status
@@ -112,6 +118,10 @@ object DeviceSession {
     private var debugRelease: Job? = null
     /** A gesture changed noise control; announce the earbuds' confirmation if it comes before this. */
     private var announceUntil = 0L
+    /** Earbuds another device took the control connection from; left alone until asked or until they disconnect. */
+    private var yielded: String? = null
+    /** Counts [connectHere] calls, so a request made while a lost link is being checked wins. */
+    private var connectRequests = 0
 
     fun init(context: Context) {
         this.context = context.applicationContext
@@ -162,10 +172,17 @@ object DeviceSession {
         _state.update { it.copy(status = Status.Idle) }
     }
 
-    /** Try to connect now: retry button, or Bluetooth told us the earbuds showed up. */
+    /** Bluetooth told us something changed: worth trying again, unless another device has the earbuds. */
     fun poke() {
         refreshDevices()
         wake.trySend(Unit)
+    }
+
+    /** Asked for on this phone (Retry, Use here): connect, taking the control connection back from another device. */
+    fun connectHere() {
+        yielded = null
+        connectRequests++
+        poke()
     }
 
     private suspend fun loop() {
@@ -220,7 +237,12 @@ object DeviceSession {
             )
         }
         if (device !in connectedNow) {
+            if (yielded == device.address) yielded = null // the next time they connect, they're ours again
             _state.update { it.copy(status = Status.NotConnected) }
+            return false
+        }
+        if (yielded == device.address) {
+            _state.update { it.copy(status = Status.InUseElsewhere) }
             return false
         }
         _state.update { it.copy(status = Status.Connecting, message = null) }
@@ -240,6 +262,11 @@ object DeviceSession {
             if (error != null) {
                 Log.i(TAG, "link lost: ${error.message}")
                 _state.update { it.copy(status = Status.NotConnected) }
+                if (takenByAnotherDevice(adapter, device)) {
+                    Log.i(TAG, "another device has the control connection: not taking it back")
+                    yielded = device.address
+                    _state.update { it.copy(status = Status.InUseElsewhere) }
+                }
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -251,6 +278,21 @@ object DeviceSession {
             if (connection === conn) connection = null
         }
         return connected
+    }
+
+    /**
+     * The earbuds keep one control connection and close ours when another device opens one. If they
+     * are still connected to this phone a moment later, that is what happened: powering off or going
+     * in the case drops the audio connection too, within a second or so.
+     */
+    @SuppressLint("MissingPermission")
+    private suspend fun takenByAnotherDevice(
+        adapter: android.bluetooth.BluetoothAdapter,
+        device: android.bluetooth.BluetoothDevice,
+    ): Boolean {
+        val requests = connectRequests
+        delay(3_000)
+        return requests == connectRequests && device in DeviceFinder.connectedAudioDevices(context, adapter)
     }
 
     /** Asks with each known variant until the earbuds answer one; the answer fixes the format. */
@@ -531,7 +573,7 @@ object DeviceSession {
         if (address == _state.value.deviceAddress) return
         GestureSettings.preferredDevice = address
         connection?.close()
-        poke()
+        connectHere()
     }
 
     /** Turns touch-and-hold voice assistant on (phone's assistant) or off. */

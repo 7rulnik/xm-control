@@ -110,6 +110,7 @@ class GestureService : Service() {
         ).joinToString(" · ")
         Status.Connecting -> "Connecting…"
         Status.NotConnected, Status.Idle -> "Waiting for earbuds"
+        Status.InUseElsewhere -> "Another device is using the earbuds"
         Status.BluetoothOff -> "Bluetooth is off"
         Status.NoDevice -> "No paired earbuds"
         Status.NeedsPermission -> "Needs the Nearby devices permission"
